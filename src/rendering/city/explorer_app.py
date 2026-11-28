@@ -7,7 +7,7 @@ import pathlib
 import pygame
 
 from config.city import CITY_SEED
-from config.display import DEFAULT_SETTINGS_FILENAME
+from config.display import DEFAULT_SETTINGS_FILENAME, DEFAULT_WINDOW_SIZE, LOGICAL_HEIGHT, LOGICAL_WIDTH
 from config.lighting import CITY_MAX_GPU_LIGHTS
 from config.performance import QUALITY_PROFILES
 from config.time import CLOCK_JUMP_STEP_MINUTES
@@ -35,7 +35,7 @@ POI_JSON_PATH: pathlib.Path = ROOT_DIR / "assets" / "maps" / "poi.json"
 RULES_JSON_PATH: pathlib.Path = ROOT_DIR / "data" / "interaction_rules.json"
 GAME_NPCS_DIR: pathlib.Path = ROOT_DIR / "data" / "npcs"
 DEMO_NPCS_DIR: pathlib.Path = ROOT_DIR / "tests" / "fixtures" / "npcs"
-DEFAULT_VIEWER_SIZE: tuple[int, int] = (1280, 720)
+DEFAULT_VIEWER_SIZE: tuple[int, int] = DEFAULT_WINDOW_SIZE
 
 
 class CityExplorerApp:
@@ -265,20 +265,25 @@ class CityExplorerApp:
         self._npcs.on_clock_event(self._clock, self._clock.advance(dt))
 
     def _compute_camera(self) -> tuple[float, float]:
-        """Calcula origem (cam_x, cam_y) centralizada no explorador e limitada ao mapa."""
-        sw, sh = self._win_size
+        """Calcula origem (cam_x, cam_y) centralizada no explorador no espaco logico."""
+        vw, vh = self._view_canvas_size()
         z = self._debug.zoom
         ww, wh = float(self._city.params.width * TILE_SIZE), float(self._city.params.height * TILE_SIZE)
-        return compute_clamped_camera(self._explorer.x, self._explorer.y, sw / z, sh / z, ww, wh)
+        return compute_clamped_camera(self._explorer.x, self._explorer.y, vw / z, vh / z, ww, wh)
+
+    def _view_canvas_size(self) -> tuple[int, int]:
+        """Retorna resolucao logica 960x540 no modo GPU ou tamanho de janela no modo CPU."""
+        return (LOGICAL_WIDTH, LOGICAL_HEIGHT) if not self._use_cpu else self._win_size
 
     def _build_view_state(self, fps: float) -> CityViewState:
-        """Empacota CityViewState somente-leitura com frustum culling das luzes emissivas."""
+        """Empacota CityViewState somente-leitura com frustum culling e viewport ativo."""
         cam_x, cam_y = self._compute_camera()
-        sw, sh, z = self._win_size[0], self._win_size[1], self._debug.zoom
-        cam = CameraRect(cam_x, cam_y, sw / z, sh / z)
+        vw, vh = self._view_canvas_size()
+        cam = CameraRect(cam_x, cam_y, vw / self._debug.zoom, vh / self._debug.zoom)
         lights = select_city_visible_lights(self._lights, self._culler, cam, self._clock.phase.value, self._max_lights)
+        vp = self._display.viewport if self._display is not None else None
         return CityViewState(
             self._explorer.x, self._explorer.y, self._explorer.radius, cam_x, cam_y, self._clock,
             ambient_at(self._clock), celestial_at(self._clock), lights, self._npcs.states,
-            self._npcs.last_social_events, fps, self._torch.enabled, self._elapsed_s, self._debug,
+            self._npcs.last_social_events, fps, self._torch.enabled, self._elapsed_s, self._debug, vp,
         )

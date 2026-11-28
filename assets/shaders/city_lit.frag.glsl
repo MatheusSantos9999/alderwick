@@ -11,6 +11,7 @@ uniform sampler2D u_height_tex;
 uniform vec2 u_camera_origin;
 uniform vec2 u_view_world_size;
 uniform vec2 u_world_size;
+uniform float u_tile_size;
 uniform vec3 u_ambient_rgb;
 uniform float u_emissive_gain;
 
@@ -36,9 +37,9 @@ const int MAX_ENTITIES = 8;
 const int SDF_MAX_STEPS = 40;
 const int SUN_RAY_STEPS = 56;
 const float PENUMBRA_K = 6.0;
-const float WALL_HIT_MARGIN_PX = 14.0;
-const float HEIGHT_WORLD_SCALE_PX = 200.0;
-const float ENTITY_HEIGHT_PX = 56.0;
+const float WALL_HIT_MARGIN_TILES = 0.22;
+const float HEIGHT_WORLD_SCALE_TILES = 3.125;
+const float ENTITY_HEIGHT_TILES = 0.875;
 
 /* Converte coordenada de mundo (topo-esquerda) para UV OpenGL (base-esquerda). */
 vec2 world_to_map_uv(vec2 world_px) {
@@ -67,7 +68,7 @@ float sample_height(vec2 world_px) {
 float compute_sdf_soft_shadow(vec2 light_pos, vec2 frag_world) {
     vec2 delta = frag_world - light_pos;
     float dist = length(delta);
-    float max_t = dist - WALL_HIT_MARGIN_PX;
+    float max_t = dist - (u_tile_size * WALL_HIT_MARGIN_TILES);
     if (max_t <= 2.0) {
         return 1.0;
     }
@@ -97,9 +98,10 @@ float compute_heightfield_shadow(vec2 frag_world, float h_here) {
         return 0.0;
     }
     vec2 to_sun = -u_shadow_dir_2d;
-    float max_dist = (1.0 - h_here) * HEIGHT_WORLD_SCALE_PX * u_shadow_length_scale;
+    float height_scale_px = u_tile_size * HEIGHT_WORLD_SCALE_TILES;
+    float max_dist = (1.0 - h_here) * height_scale_px * u_shadow_length_scale;
     float step_len = max(4.0, max_dist / float(SUN_RAY_STEPS));
-    float inv_proj = 1.0 / max(1.0, HEIGHT_WORLD_SCALE_PX * u_shadow_length_scale);
+    float inv_proj = 1.0 / max(1.0, height_scale_px * u_shadow_length_scale);
     float occ = 0.0;
 
     for (int i = 1; i <= SUN_RAY_STEPS; ++i) {
@@ -127,7 +129,7 @@ float compute_entity_shadow_mask(vec2 frag_world, float h_here) {
         return 0.0;
     }
     float mask = 0.0;
-    vec2 cast_vec = u_shadow_dir_2d * (ENTITY_HEIGHT_PX * u_shadow_length_scale);
+    vec2 cast_vec = u_shadow_dir_2d * (u_tile_size * ENTITY_HEIGHT_TILES * u_shadow_length_scale);
     float cast_len2 = max(1.0, dot(cast_vec, cast_vec));
 
     for (int i = 0; i < MAX_ENTITIES; ++i) {

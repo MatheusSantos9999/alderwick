@@ -10,6 +10,7 @@ from src.domain.npc.models import BehaviorState, SocialEvent
 from src.domain.time.ambient import AmbientState
 from src.domain.time.celestial import CelestialState
 from src.domain.time.clock import GameClock
+from src.rendering.display.viewport import ViewportRect
 
 VIEWER_ZOOM_LEVELS: tuple[float, ...] = (1.0, 0.5, 0.25)
 
@@ -55,6 +56,7 @@ class CityViewState:
     torch_enabled: bool
     elapsed_s: float
     debug: ViewerDebugFlags
+    viewport: ViewportRect | None = None
 
 
 class CityRenderer(Protocol):

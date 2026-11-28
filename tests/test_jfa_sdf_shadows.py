@@ -9,6 +9,7 @@ import numpy as np
 import pygame
 
 from config.city import BuildingKind
+from config.display import LOGICAL_HEIGHT, LOGICAL_WIDTH, ScaleMode
 from config.lighting import HEIGHTMAP_SUBTILES
 from config.world import TILE_SIZE
 from src.domain.lighting_model import CameraRect, LightCuller, LightKind, LightRegistry, LightSource
@@ -21,7 +22,7 @@ from src.domain.world.loader import load_city
 from src.rendering.city.explorer_app import CityExplorerApp
 from src.rendering.city.gl_renderer import ModernGLCityRenderer
 from src.rendering.city.protocol import CityViewState, ViewerDebugFlags
-from src.rendering.display import DisplayManager, PygameWindowBackend, SdlSwapControl
+from src.rendering.display import DisplayManager, PygameWindowBackend, SdlSwapControl, ViewportCalculator
 from src.core.events import EventBus
 from src.core.settings import SettingsStore
 from src.ui.options_menu import MenuScreen, OptionsMenuController
@@ -71,7 +72,7 @@ def test_jfa_2d_sdf_and_quilez_torch_cast_real_shadows_behind_buildings() -> Non
     ctx = moderngl.create_context(require=330)
     try:
         city = load_city(ROOT_DIR / "assets/maps/city_v1.json", ROOT_DIR / "assets/maps/poi.json")
-        renderer = ModernGLCityRenderer(ctx, city, win_size, TILE_SIZE)
+        renderer = ModernGLCityRenderer(ctx, city, win_size, TILE_SIZE, logical_size=win_size)
 
         sdf_fbo = ctx.framebuffer(color_attachments=[renderer.baker.sdf_texture])
         sdf = np.frombuffer(sdf_fbo.read(components=1, dtype="f2"), dtype=np.float16).reshape((512, 512))[::-1]
@@ -119,7 +120,7 @@ def test_directional_sun_and_player_shadows_react_to_time_of_day_without_double_
     ctx = moderngl.create_context(require=330)
     try:
         city = load_city(ROOT_DIR / "assets/maps/city_v1.json", ROOT_DIR / "assets/maps/poi.json")
-        renderer = ModernGLCityRenderer(ctx, city, win_size, TILE_SIZE)
+        renderer = ModernGLCityRenderer(ctx, city, win_size, TILE_SIZE, logical_size=win_size)
         tower = next(b for b in city.buildings if b.kind == BuildingKind.CLOCK_TOWER)
         debug = ViewerDebugFlags(show_hud=False, zoom_index=1)
         ww, wh = float(city.params.width * TILE_SIZE), float(city.params.height * TILE_SIZE)
@@ -220,7 +221,7 @@ def test_emissive_window_spill_lights_cull_and_illuminate_street_without_roof_le
     win.flip()
     ctx = moderngl.create_context(require=330)
     try:
-        renderer = ModernGLCityRenderer(ctx, city, win_size, TILE_SIZE)
+        renderer = ModernGLCityRenderer(ctx, city, win_size, TILE_SIZE, logical_size=win_size)
         tower = next(b for b in city.buildings if b.kind == BuildingKind.CLOCK_TOWER)
         tower_poi = next(bp for bp in city.poi_catalog.buildings if bp.building_id == tower.building_id)
         tower_win = next(wl for wl in win_lights if wl.light_id == f"window_{tower.building_id}")
@@ -286,4 +287,56 @@ def test_city_esc_opens_options_menu_overlay_instead_of_quitting(tmp_path: pathl
         renderer.release()
     finally:
         backend.destroy()
+        pygame.quit()
+
+
+def test_city_renderer_enforces_960x540_logical_viewport_and_dynamic_tile_size() -> None:
+    """Valida resolucao logica 960x540, barras pretas em 720p (INTEGER) e u_tile_size dinamico."""
+    pygame.init()
+    win_size = (1280, 720)
+    win = pygame.Window("vp_city_test", size=win_size, opengl=True, hidden=True)
+    win.flip()
+    ctx = moderngl.create_context(require=330)
+    try:
+        city = load_city(ROOT_DIR / "assets/maps/city_v1.json", ROOT_DIR / "assets/maps/poi.json")
+        renderer = ModernGLCityRenderer(ctx, city, win_size, TILE_SIZE)
+        assert renderer.logical_size == (LOGICAL_WIDTH, LOGICAL_HEIGHT)
+        assert abs(float(renderer._prog_lit["u_tile_size"].value) - float(TILE_SIZE)) < 1e-4
+
+        vp = ViewportCalculator(LOGICAL_WIDTH, LOGICAL_HEIGHT).compute(1280, 720, ScaleMode.INTEGER)
+        assert (vp.x, vp.y, vp.width, vp.height) == (160, 90, 960, 540)
+
+        clk = GameClock(start_minute=750.0)
+        dbg = ViewerDebugFlags(show_hud=False, zoom_index=1)
+        ww, wh = float(city.params.width * TILE_SIZE), float(city.params.height * TILE_SIZE)
+        px, py = 4096.0, 4400.0
+        cx, cy = compute_clamped_camera(px, py, LOGICAL_WIDTH / dbg.zoom, LOGICAL_HEIGHT / dbg.zoom, ww, wh)
+        st = CityViewState(
+            px, py, 24.0, cx, cy, clk, ambient_at(clk), celestial_at(clk),
+            (), {}, (), 60.0, False, 0.0, dbg, vp,
+        )
+        out_tex = ctx.texture(win_size, 4)
+        out_fbo = ctx.framebuffer(color_attachments=[out_tex])
+        renderer._upload_world_surfaces(st)
+        renderer._render_lit_to_composite(st)
+        out_fbo.use()
+        ctx.viewport = (0, 0, win_size[0], win_size[1])
+        ctx.clear(0.0, 0.0, 0.0, 1.0)
+        ctx.viewport = vp.as_gl_tuple()
+        renderer._composite_tex.use(location=0)
+        renderer._vao_overlay.render(moderngl.TRIANGLES)
+        img = np.frombuffer(out_tex.read(), dtype=np.uint8).reshape((win_size[1], win_size[0], 4))[::-1]
+
+        # Barras pretas fora de [160..1120) x [90..630) e cidade iluminada no centro
+        assert int(np.max(img[20, 20, :3])) == 0
+        assert int(np.max(img[360, 50, :3])) == 0
+        assert float(np.mean(img[360, 640, :3])) > 40.0
+        assert ctx.error == "GL_NO_ERROR"
+        ctx.screen.use()
+        out_fbo.release()
+        out_tex.release()
+        renderer.release()
+    finally:
+        ctx.release()
+        win.destroy()
         pygame.quit()

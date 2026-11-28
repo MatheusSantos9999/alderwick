@@ -10,7 +10,7 @@ uniform vec2 u_light_pos;
 uniform float u_light_radius;
 
 #ifndef SHADOW_RAY_STEPS
-#define SHADOW_RAY_STEPS 64
+#define SHADOW_RAY_STEPS 128
 #endif
 
 const float PI = 3.14159265359;

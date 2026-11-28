@@ -52,11 +52,19 @@ class CitySurfacePainter:
             pygame.draw.circle(target, (255, 228, 126), (px, py), r)
 
     def paint_ui_and_overlays(self, target: pygame.Surface, state: CityViewState) -> None:
-        """Desenha overlays F1..F4 e HUD F5 sem sofrer escurecimento noturno."""
+        """Desenha overlays F1..F4 e HUD F5 juntos (compatibilidade com captura direta)."""
+        self.paint_world_overlays(target, state)
+        self.paint_hud(target, state)
+
+    def paint_world_overlays(self, target: pygame.Surface, state: CityViewState) -> None:
+        """Desenha overlays F1..F4 e etiquetas de NPCs alinhados ao viewport logico."""
         zoom = state.debug.zoom
         tile_px = max(4, int(round(self._tile_size * zoom)))
         self._paint_debug_layers(target, state, tile_px, zoom)
         self._draw_social_badges(target, state, zoom)
+
+    def paint_hud(self, target: pygame.Surface, state: CityViewState) -> None:
+        """Desenha faixa superior do HUD (F5) em resolucao nativa da janela."""
         if state.debug.show_hud:
             self._draw_hud(target, state)
 
