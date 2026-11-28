@@ -1,0 +1,26 @@
+{
+  "npc_id": "fixture_baker",
+  "numeric_id": 101,
+  "tags": ["merchant", "baker"],
+  "home_ref": "BUILDING:HOUSE",
+  "work_ref": "BUILDING:BAKERY",
+  "regular_schedule": [
+    {"phase": "MADRUGADA", "location_refs": ["WORKPLACE"], "activity_id": "BAKE_BREAD", "availability": "BUSY", "interaction_policy": "NONE"},
+    {"phase": "MANHA", "location_refs": ["WORKPLACE", "STALL"], "activity_id": "SELL_LOAVES", "availability": "FREE", "interaction_policy": "ANY"},
+    {"phase": "TARDE", "location_refs": ["PLAZA", "MEETING_SPOT"], "activity_id": "MARKET_ERRAND", "availability": "FREE", "interaction_policy": "ANY"},
+    {"phase": "ENTARDECER", "location_refs": ["TAVERN", "TAVERN_SEAT"], "activity_id": "EVENING_SUPPER", "availability": "FREE", "interaction_policy": "ANY"},
+    {"phase": "NOITE", "location_refs": ["HOME"], "activity_id": "SLEEP", "availability": "SLEEPING", "interaction_policy": "NONE"}
+  ],
+  "special_schedules": [
+    {
+      "schedule_id": "festival_plaza",
+      "priority": 10,
+      "required_flags": ["FESTIVAL"],
+      "day_index": null,
+      "entries": [
+        {"phase": "ENTARDECER", "location_refs": ["PLAZA"], "activity_id": "FESTIVAL_STALL", "availability": "FREE", "interaction_policy": "ANY"},
+        {"phase": "NOITE", "location_refs": ["PLAZA"], "activity_id": "WATCH_MOON", "availability": "FREE", "interaction_policy": "ANY"}
+      ]
+    }
+  ]
+}

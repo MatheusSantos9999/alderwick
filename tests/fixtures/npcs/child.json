@@ -1,0 +1,26 @@
+{
+  "npc_id": "fixture_child",
+  "numeric_id": 103,
+  "tags": ["child"],
+  "home_ref": "BUILDING:HOUSE",
+  "work_ref": null,
+  "regular_schedule": [
+    {"phase": "MADRUGADA", "location_refs": ["HOME"], "activity_id": "SLEEP", "availability": "SLEEPING", "interaction_policy": "NONE"},
+    {"phase": "MANHA", "location_refs": ["PLAZA", "FOUNTAIN"], "activity_id": "PLAY_FOUNTAIN", "availability": "FREE", "interaction_policy": "ANY"},
+    {"phase": "TARDE", "location_refs": ["MEETING_SPOT", "POOL_SPOT", "PLAZA"], "activity_id": "PLAY_PARK", "availability": "FREE", "interaction_policy": "ANY"},
+    {"phase": "ENTARDECER", "location_refs": ["BENCH", "PLAZA"], "activity_id": "HEAD_HOME", "availability": "FREE", "interaction_policy": "ANY"},
+    {"phase": "NOITE", "location_refs": ["HOME"], "activity_id": "SLEEP", "availability": "SLEEPING", "interaction_policy": "NONE"}
+  ],
+  "special_schedules": [
+    {
+      "schedule_id": "rain_indoors",
+      "priority": 15,
+      "required_flags": ["CHUVA"],
+      "day_index": null,
+      "entries": [
+        {"phase": "MANHA", "location_refs": ["HOME"], "activity_id": "SHELTER_RAIN", "availability": "FREE", "interaction_policy": "NONE"},
+        {"phase": "TARDE", "location_refs": ["HOME"], "activity_id": "SHELTER_RAIN", "availability": "FREE", "interaction_policy": "NONE"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "rules": [
+    {
+      "rule_id": "rule_market_trade",
+      "tags_a": ["merchant"],
+      "tags_b": ["patron", "innkeeper", "guard"],
+      "phases": ["MANHA", "TARDE"],
+      "max_distance_tiles": 10,
+      "cooldown_min": 60,
+      "max_concurrent": 2,
+      "event_id": "TRADE"
+    },
+    {
+      "rule_id": "rule_plaza_chat",
+      "tags_a": ["merchant", "child", "innkeeper", "patron"],
+      "tags_b": ["merchant", "child", "innkeeper", "patron"],
+      "phases": ["MANHA", "TARDE", "ENTARDECER"],
+      "max_distance_tiles": 12,
+      "cooldown_min": 45,
+      "max_concurrent": 3,
+      "event_id": "CHAT"
+    },
+    {
+      "rule_id": "rule_tavern_toast",
+      "tags_a": ["innkeeper", "patron"],
+      "tags_b": ["patron", "merchant"],
+      "phases": ["ENTARDECER", "NOITE"],
+      "max_distance_tiles": 10,
+      "cooldown_min": 40,
+      "max_concurrent": 2,
+      "event_id": "TOAST"
+    },
+    {
+      "rule_id": "rule_guard_check",
+      "tags_a": ["guard"],
+      "tags_b": ["patron", "merchant", "child", "innkeeper"],
+      "phases": ["MADRUGADA", "MANHA", "TARDE", "ENTARDECER", "NOITE"],
+      "max_distance_tiles": 12,
+      "cooldown_min": 90,
+      "max_concurrent": 1,
+      "event_id": "GUARD_CHECK"
+    }
+  ]
+}

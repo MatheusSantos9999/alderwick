@@ -1,0 +1,29 @@
+{
+  "npc_id": "fixture_guard",
+  "numeric_id": 102,
+  "tags": ["guard"],
+  "home_ref": "BUILDING:GUARDHOUSE",
+  "work_ref": "GATE_POST:2",
+  "regular_schedule": [
+    {"phase": "MADRUGADA", "location_refs": ["HOME"], "activity_id": "REST_BARRACKS", "availability": "SLEEPING", "interaction_policy": "NONE"},
+    {"phase": "MANHA", "location_refs": ["WORKPLACE"], "activity_id": "GUARD_SOUTH_GATE", "availability": "FREE", "interaction_policy": "ANY"},
+    {"phase": "TARDE", "location_refs": ["PLAZA", "MEETING_SPOT"], "activity_id": "PATROL_PLAZA", "availability": "FREE", "interaction_policy": "ANY"},
+    {"phase": "ENTARDECER", "location_refs": ["GATE_POST:0", "GATE_POST:2"], "activity_id": "EVENING_WATCH", "availability": "FREE", "interaction_policy": "ANY"},
+    {"phase": "NOITE", "location_refs": ["WORKPLACE"], "activity_id": "NIGHT_WATCH", "availability": "FREE", "interaction_policy": "ANY"}
+  ],
+  "special_schedules": [
+    {
+      "schedule_id": "alert_lockdown",
+      "priority": 20,
+      "required_flags": ["ALERTA"],
+      "day_index": null,
+      "entries": [
+        {"phase": "MADRUGADA", "location_refs": ["GATE_POST:2"], "activity_id": "ALERT_LOCKDOWN", "availability": "BUSY", "interaction_policy": "TAG_ONLY"},
+        {"phase": "MANHA", "location_refs": ["GATE_POST:2"], "activity_id": "ALERT_LOCKDOWN", "availability": "BUSY", "interaction_policy": "TAG_ONLY"},
+        {"phase": "TARDE", "location_refs": ["GATE_POST:2"], "activity_id": "ALERT_LOCKDOWN", "availability": "BUSY", "interaction_policy": "TAG_ONLY"},
+        {"phase": "ENTARDECER", "location_refs": ["GATE_POST:2"], "activity_id": "ALERT_LOCKDOWN", "availability": "BUSY", "interaction_policy": "TAG_ONLY"},
+        {"phase": "NOITE", "location_refs": ["GATE_POST:2"], "activity_id": "ALERT_LOCKDOWN", "availability": "BUSY", "interaction_policy": "TAG_ONLY"}
+      ]
+    }
+  ]
+}

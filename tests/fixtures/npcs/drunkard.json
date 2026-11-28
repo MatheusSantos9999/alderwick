@@ -1,0 +1,15 @@
+{
+  "npc_id": "fixture_drunkard",
+  "numeric_id": 105,
+  "tags": ["patron"],
+  "home_ref": "BUILDING:HOUSE",
+  "work_ref": null,
+  "regular_schedule": [
+    {"phase": "MADRUGADA", "location_refs": ["TAVERN_SEAT", "BENCH"], "activity_id": "DOZE_OUTSIDE", "availability": "FREE", "interaction_policy": "ANY"},
+    {"phase": "MANHA", "location_refs": ["HOME"], "activity_id": "SLEEP_IN", "availability": "SLEEPING", "interaction_policy": "NONE"},
+    {"phase": "TARDE", "location_refs": ["PLAZA", "BENCH"], "activity_id": "LOITER_SQUARE", "availability": "FREE", "interaction_policy": "ANY"},
+    {"phase": "ENTARDECER", "location_refs": ["TAVERN", "TAVERN_SEAT"], "activity_id": "DRINK_ALE", "availability": "FREE", "interaction_policy": "ANY"},
+    {"phase": "NOITE", "location_refs": ["TAVERN", "TAVERN_SEAT"], "activity_id": "NIGHT_REVELRY", "availability": "FREE", "interaction_policy": "ANY"}
+  ],
+  "special_schedules": []
+}

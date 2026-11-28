@@ -1,0 +1,15 @@
+{
+  "npc_id": "fixture_innkeeper",
+  "numeric_id": 104,
+  "tags": ["innkeeper", "merchant"],
+  "home_ref": "BUILDING:TAVERN_INN",
+  "work_ref": "BUILDING:TAVERN_INN",
+  "regular_schedule": [
+    {"phase": "MADRUGADA", "location_refs": ["HOME"], "activity_id": "SLEEP", "availability": "SLEEPING", "interaction_policy": "NONE"},
+    {"phase": "MANHA", "location_refs": ["STALL", "WORKPLACE"], "activity_id": "BUY_SUPPLIES", "availability": "FREE", "interaction_policy": "ANY"},
+    {"phase": "TARDE", "location_refs": ["WORKPLACE"], "activity_id": "PREPARE_INN", "availability": "FREE", "interaction_policy": "ANY"},
+    {"phase": "ENTARDECER", "location_refs": ["WORKPLACE", "TAVERN_SEAT"], "activity_id": "HOST_GUESTS", "availability": "FREE", "interaction_policy": "ANY"},
+    {"phase": "NOITE", "location_refs": ["WORKPLACE"], "activity_id": "HOST_LATE_NIGHT", "availability": "FREE", "interaction_policy": "ANY"}
+  ],
+  "special_schedules": []
+}
