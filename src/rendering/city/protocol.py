@@ -1,0 +1,73 @@
+"""Interface Renderer abstrata e estado de visualizacao da cidade placeholder."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Protocol
+
+from src.domain.lighting_model import LightSource
+from src.domain.npc.models import BehaviorState, SocialEvent
+from src.domain.time.ambient import AmbientState
+from src.domain.time.celestial import CelestialState
+from src.domain.time.clock import GameClock
+
+VIEWER_ZOOM_LEVELS: tuple[float, ...] = (1.0, 0.5, 0.25)
+
+
+@dataclass
+class ViewerDebugFlags:
+    """Alternadores de overlays de diagnostico controlados por F1..F5 e Z."""
+
+    show_grid: bool = False
+    show_districts: bool = False
+    show_collision: bool = False
+    show_pois: bool = False
+    show_hud: bool = True
+    zoom_index: int = 1  # Inicia em 0.5x (32 px/tile) para boa visao de quarteirao; Z alterna 1x/0.5x/0.25x
+
+    @property
+    def zoom(self) -> float:
+        """Retorna fator de zoom atual do visualizador."""
+        return VIEWER_ZOOM_LEVELS[self.zoom_index]
+
+    def cycle_zoom(self) -> float:
+        """Alterna entre 1x (nativo), 0.5x (bairro) e 0.25x (distrito)."""
+        self.zoom_index = (self.zoom_index + 1) % len(VIEWER_ZOOM_LEVELS)
+        return self.zoom
+
+
+@dataclass(frozen=True)
+class CityViewState:
+    """Instantaneo somente-leitura enviado do dominio ao CityRenderer a cada quadro."""
+
+    player_x: float
+    player_y: float
+    player_radius: float
+    camera_x: float
+    camera_y: float
+    clock: GameClock
+    ambient: AmbientState
+    celestial: CelestialState
+    lights: tuple[LightSource, ...]
+    npc_states: dict[str, BehaviorState]
+    social_events: tuple[SocialEvent, ...]
+    fps: float
+    torch_enabled: bool
+    elapsed_s: float
+    debug: ViewerDebugFlags
+
+
+class CityRenderer(Protocol):
+    """Interface de renderizacao desacoplada (pygame 2D agora; ModernGL depois)."""
+
+    def render(self, state: CityViewState) -> None:
+        """Renderiza o quadro atual completo da cidade, iluminacao, NPCs e HUD."""
+        ...
+
+    def resize(self, width: int, height: int) -> None:
+        """Atualiza superficie alvo quando a janela muda de tamanho."""
+        ...
+
+    def release(self) -> None:
+        """Libera superficies e recursos do renderer."""
+        ...
