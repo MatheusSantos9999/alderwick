@@ -1,0 +1,30 @@
+# Ambiente virtual e cache Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+
+# Testes e cobertura
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Preferencias locais geradas em execucao
+settings.json
+
+# Arquivos brutos pesados do Nano Banana e folhas temporarias de inspecao
+# (Comente as duas linhas abaixo caso queira versionar os brutos/previews no GitHub)
+assets/**/raw/
+assets/previews/
+
+# Sistema operacional e IDEs
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
