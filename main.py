@@ -97,10 +97,13 @@ class AlderwickApp:
         self._camera = CameraRect(0.0, 0.0, float(LOGICAL_WIDTH), float(LOGICAL_HEIGHT))
         self._last_stats = LightingRenderStats(0, 0, (LOGICAL_WIDTH, LOGICAL_HEIGHT), self._pipeline.profile.soft_shadow_taps)
         fps_cap = 0 if self._no_vsync else cfg.fps_limit
-        self._loop = GameLoop(self, fps_limit=fps_cap, vsync_enabled=cfg.vsync)
+        self._loop = GameLoop(
+            self, fps_limit=fps_cap, vsync_enabled=self._display.vsync_active,
+            refresh_rate=self._backend.refresh_rate(),
+        )
 
     def _apply_launch_overrides(self) -> None:
-        """Aplica flags --igpu-sim e --no-vsync sem quebrar settings.json salvo."""
+        """Aplica flags --igpu-sim e --no-vsync apenas na execucao atual sem salvar settings.json."""
         if not self._igpu_sim and not self._no_vsync:
             return
         cfg = self._display.settings
@@ -108,18 +111,14 @@ class AlderwickApp:
         light_pct = QUALITY_PROFILES[quality].light_scale_pct if self._igpu_sim else cfg.light_scale_pct
         vsync = False if self._no_vsync else cfg.vsync
         updated = DisplaySettings(cfg.mode, cfg.width, cfg.height, cfg.scale_mode, vsync, cfg.fps_limit, quality, light_pct)
-        self._display.apply_mode(updated, require_confirmation=False)
+        self._display.apply_mode(updated, require_confirmation=False, persist=False)
 
     def _on_settings_applied(self, cfg: DisplaySettings) -> None:
-        """Sincroniza pipeline de luz, pacing do loop e metricas apos mudar opcoes.
-
-        Args:
-            cfg: Nova configuracao efetivada pelo DisplayManager.
-        """
+        """Sincroniza pipeline de luz, pacing do loop e metricas apos mudar opcoes."""
         profile = QUALITY_PROFILES[cfg.quality]
         self._igpu_sim = cfg.quality is QualityPreset.IGPU_SIM
         self._pipeline.configure_quality(profile, cfg.light_scale_pct)
-        self._loop.set_pacing(0 if self._no_vsync else cfg.fps_limit, cfg.vsync)
+        self._loop.set_pacing(0 if self._no_vsync else cfg.fps_limit, self._display.vsync_active, self._backend.refresh_rate())
         self._culler.invalidate_all()
         self._loop.metrics.reset()
         self._profiler.reset()
@@ -158,6 +157,7 @@ class AlderwickApp:
             self._hud.maybe_refresh(
                 dt, self._loop.metrics, self._profiler, self._last_stats,
                 self._display.settings, self._display.viewport, self._igpu_sim,
+                vsync_active=self._display.vsync_active,
             )
 
     def render(self, alpha: float) -> None:
@@ -195,7 +195,7 @@ class AlderwickApp:
         renderer = self._backend.context.info.get("GL_RENDERER", "?")
         print(f"\n{'=' * 72}\n{label}\n{'=' * 72}")
         print(f"Python {platform.python_version()} | pygame-ce {pygame.version.ver} | moderngl {moderngl.__version__}")
-        print(f"GPU: {renderer} | Modo: {cfg.mode.value} {self._backend.size} | VSync: {cfg.vsync} | Cap: {cfg.fps_limit}")
+        print(f"GPU: {renderer} | Modo: {cfg.mode.value} {self._backend.size} | VSync: {self._display.vsync_active} (req={cfg.vsync}) | Cap: {cfg.fps_limit}")
         print(f"Qualidade: {cfg.quality.value} (igpu_sim={self._igpu_sim}) | Luzes: {self._last_stats.active_lights} @ {self._last_stats.light_tex_size} | PCF: {self._last_stats.soft_shadow_taps} taps")
         print(f"FPS medio: {m.fps():.1f} | Frame medio: {m.average_frame_ms():.2f} ms | p95: {m.p95_frame_ms():.2f} ms")
         print(f"GPU Total: {self._profiler.total_ms():.3f} ms | scene={avg_g['scene']:.3f} shadow_1d={avg_g['shadow_1d']:.3f} light={avg_g['light_accum']:.3f} comp={avg_g['composite']:.3f} present={avg_g['present']:.3f}\n{'=' * 72}\n")
@@ -246,7 +246,7 @@ class AlderwickApp:
             self._scene.toggle_stress_lights()
         elif key == pygame.K_o:
             self._show_occluders = not self._show_occluders
-        elif key in (pygame.K_F3, pygame.K_d):
+        elif key == pygame.K_F3:
             self._profiler.set_enabled(not self._profiler.enabled)
         elif key == pygame.K_r:
             self.print_report("SNAPSHOT MANUAL FASE 1D [R]")
@@ -271,6 +271,7 @@ def parse_args() -> argparse.Namespace:
     """
     parser = argparse.ArgumentParser(description="Alderwick — Cidade Deterministica e Motor 1D")
     parser.add_argument("--city-viewer", action="store_true", help="Alias explicito do explorador da cidade (padrao).")
+    parser.add_argument("--village-test", action="store_true", help="Carrega a nova vila v3 na pasta assets/maps/village_test/.")
     parser.add_argument("--cpu-renderer", action="store_true", help="Usa fallback pygame 2D sem OpenGL no explorador.")
     parser.add_argument("--lighting-sandbox", action="store_true", help="Abre a cena de teste OpenGL 1D + menu da Fase 1d.")
     parser.add_argument("--demo-npcs", action="store_true", help="Carrega 5 NPCs sinteticos no explorador da cidade.")
@@ -289,7 +290,8 @@ def main() -> None:
         app.run()
         return
     from src.rendering.city.explorer_app import CityExplorerApp
-    CityExplorerApp(demo_npcs=args.demo_npcs, duration=args.duration, use_cpu_renderer=args.cpu_renderer).run()
+    v_path = (ROOT_DIR / "assets" / "maps" / "village_test" / "village_v3.json") if args.village_test else None
+    CityExplorerApp(demo_npcs=args.demo_npcs, duration=args.duration, use_cpu_renderer=args.cpu_renderer, city_path=v_path).run()
 
 
 if __name__ == "__main__":
