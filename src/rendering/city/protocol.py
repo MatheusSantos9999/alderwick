@@ -6,13 +6,30 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from src.domain.lighting_model import LightSource
+from src.domain.npc.citizens import VisibleCitizen
+from src.domain.npc.dialogue import DialogueView
 from src.domain.npc.models import BehaviorState, SocialEvent
 from src.domain.time.ambient import AmbientState
 from src.domain.time.celestial import CelestialState
 from src.domain.time.clock import GameClock
+from src.domain.world.interior_schema import InteriorMap
 from src.rendering.display.viewport import ViewportRect
 
 VIEWER_ZOOM_LEVELS: tuple[float, ...] = (1.0, 0.5, 0.25)
+
+
+def snap_camera_px(camera_x: float, camera_y: float, zoom: float) -> tuple[int, int]:
+    """Trava origem da camera em pixels logicos inteiros para zerar tremor entre camadas.
+
+    Args:
+        camera_x: Origem horizontal da camera em pixels de mundo.
+        camera_y: Origem vertical da camera em pixels de mundo.
+        zoom: Fator de zoom atual do visualizador.
+
+    Returns:
+        Par inteiro (cam_px, cam_py) compartilhado por chunks, portas, placas e shader.
+    """
+    return (int(round(camera_x * zoom)), int(round(camera_y * zoom)))
 
 
 @dataclass
@@ -24,7 +41,7 @@ class ViewerDebugFlags:
     show_collision: bool = False
     show_pois: bool = False
     show_hud: bool = True
-    zoom_index: int = 1  # Inicia em 0.5x (32 px/tile) para boa visao de quarteirao; Z alterna 1x/0.5x/0.25x
+    zoom_index: int = 0  # Inicia em 1.0x (64 px/tile nativo); Z alterna 1x/0.5x/0.25x
 
     @property
     def zoom(self) -> float:
@@ -57,6 +74,11 @@ class CityViewState:
     elapsed_s: float
     debug: ViewerDebugFlags
     viewport: ViewportRect | None = None
+    interior: InteriorMap | None = None
+    fade_alpha: float = 0.0
+    interaction_prompt: str = ""
+    visible_citizens: tuple[VisibleCitizen, ...] = ()
+    dialogue: DialogueView | None = None
 
 
 class CityRenderer(Protocol):

@@ -3,26 +3,31 @@
 from __future__ import annotations
 
 import pathlib
+import time
 
 import pygame
 
 from config.city import CITY_SEED
 from config.display import DEFAULT_SETTINGS_FILENAME, DEFAULT_WINDOW_SIZE, LOGICAL_HEIGHT, LOGICAL_WIDTH
 from config.lighting import CITY_MAX_GPU_LIGHTS
-from config.performance import QUALITY_PROFILES
+from config.performance import MODAL_SPIKE_THRESHOLD_S, QUALITY_PROFILES, TARGET_FPS
 from config.time import CLOCK_JUMP_STEP_MINUTES
 from config.world import TILE_SIZE
 from src.core.events import EventBus
 from src.core.rng import DeterministicRNG
 from src.core.settings import DisplaySettings, SettingsStore
 from src.domain.lighting_model import CameraRect, LightCuller, LightKind, LightRegistry, LightSource, NullShadowProvider
+from src.domain.npc.citizens import CitizenPopulation, VisibleCitizen
+from src.domain.npc.dialogue import DialogueController
 from src.domain.npc.manager import NPCManager, load_interaction_rules, load_npc_directory
-from src.domain.time.ambient import ambient_at
 from src.domain.time.celestial import celestial_at
 from src.domain.time.clock import GameClock
-from src.domain.world.collider import CityExplorer, compute_clamped_camera
-from src.domain.world.emissive_lights import build_building_window_lights, select_city_visible_lights
+from src.domain.world.emissive_lights import (
+    build_building_window_lights,
+    build_plaza_landmark_lights,
+)
 from src.domain.world.loader import load_city
+from src.domain.world.scene_session import WorldSceneSession
 from src.rendering.city.gl_renderer import ModernGLCityRenderer
 from src.rendering.city.protocol import CityRenderer, CityViewState, ViewerDebugFlags
 from src.rendering.city.pygame_renderer import PygameCityRenderer
@@ -36,6 +41,16 @@ RULES_JSON_PATH: pathlib.Path = ROOT_DIR / "data" / "interaction_rules.json"
 GAME_NPCS_DIR: pathlib.Path = ROOT_DIR / "data" / "npcs"
 DEMO_NPCS_DIR: pathlib.Path = ROOT_DIR / "tests" / "fixtures" / "npcs"
 DEFAULT_VIEWER_SIZE: tuple[int, int] = DEFAULT_WINDOW_SIZE
+MAX_SIM_SUBSTEP_S: float = 0.05
+
+
+def compute_effective_fps_cap(fps_limit: int, vsync_active: bool, refresh_hz: int = TARGET_FPS) -> int:
+    """Calcula limite de FPS efetivo respeitando limites menores que a taxa do monitor."""
+    if fps_limit <= 0:
+        return 0
+    if vsync_active and fps_limit >= max(1, refresh_hz):
+        return 0
+    return fps_limit
 
 
 class CityExplorerApp:
@@ -46,14 +61,18 @@ class CityExplorerApp:
         demo_npcs: bool = False,
         duration: float = 0.0,
         use_cpu_renderer: bool = False,
+        city_path: pathlib.Path | None = None,
+        poi_path: pathlib.Path | None = None,
     ) -> None:
-        """Carrega city_v1.json (sem gerar em runtime), inicializa relogio, luzes e NPCs."""
-        self._city = load_city(CITY_JSON_PATH, POI_JSON_PATH)
-        self._explorer = CityExplorer(self._city, TILE_SIZE)
-        self._clock, self._culler, self._debug = GameClock(), LightCuller(), ViewerDebugFlags()
+        """Carrega mapa versionado (ou pasta de teste), inicializa relogio, luzes e NPCs."""
+        self._city_path = city_path or CITY_JSON_PATH
+        self._poi_path = poi_path or (self._city_path.parent / "poi.json")
+        self._city = load_city(self._city_path, self._poi_path)
+        self._session = WorldSceneSession(self._city, TILE_SIZE)
+        self._explorer, self._clock, self._culler, self._debug = self._session.city_explorer, GameClock(), LightCuller(), ViewerDebugFlags()
         self._lights, self._torch = self._build_lighting()
-        self._npcs = self._build_npc_manager(demo_npcs)
-        self._duration, self._use_cpu = duration, use_cpu_renderer
+        self._citizens, self._npcs = self._build_population(demo_npcs)
+        self._dialogue, self._duration, self._use_cpu = DialogueController(), duration, use_cpu_renderer
         self._win_size, self._elapsed_s, self._max_lights, self._fps_cap = DEFAULT_VIEWER_SIZE, 0.0, CITY_MAX_GPU_LIGHTS, 60
         self._init_runtime_handles()
 
@@ -65,21 +84,24 @@ class CityExplorerApp:
         self._gl_renderer: ModernGLCityRenderer | None = None
 
     def _build_lighting(self) -> tuple[LightRegistry, LightSource]:
-        """Registra tocha do jogador e fontes de derramamento emissivo das janelas."""
+        """Registra tocha do jogador, janelas emissivas e lampioes/braseiros da praca."""
         reg = LightRegistry()
         torch = LightSource("player_torch", self._explorer.x, self._explorer.y, float(TILE_SIZE) * 5.2, (1.0, 0.80, 0.45), 1.45, LightKind.LANTERN, 0.04, 8.0, 0.0, True)
         reg.register(torch)
-        for win_light in build_building_window_lights(self._city.poi_catalog, TILE_SIZE):
-            reg.register(win_light)
+        for light in (*build_building_window_lights(self._city.poi_catalog, TILE_SIZE), *build_plaza_landmark_lights(self._city, TILE_SIZE)):
+            reg.register(light)
         return (reg, torch)
 
-    def _build_npc_manager(self, demo_npcs: bool) -> NPCManager:
-        """Cria NPCManager (0 NPCs em data/npcs por padrao; 5 fixtures se --demo-npcs)."""
+    def _build_population(self, demo_npcs: bool) -> tuple[CitizenPopulation | None, NPCManager | CitizenPopulation]:
+        """Cria 30 cidadaos de Alderwick por padrao ou 5 fixtures JSON se --demo-npcs."""
         rules = load_interaction_rules(RULES_JSON_PATH)
-        defs = load_npc_directory(DEMO_NPCS_DIR if demo_npcs else GAME_NPCS_DIR)
-        mgr = NPCManager(self._city.poi_catalog, rules, DeterministicRNG(CITY_SEED), defs)
-        mgr.initialize(self._clock)
-        return mgr
+        if demo_npcs:
+            defs = load_npc_directory(DEMO_NPCS_DIR)
+            mgr = NPCManager(self._city.poi_catalog, rules, DeterministicRNG(CITY_SEED), defs)
+            mgr.initialize(self._clock)
+            return (None, mgr)
+        pop = CitizenPopulation(self._city, rules, self._city.params.seed, self._clock)
+        return (pop, pop)
 
     def run(self) -> None:
         """Abre janela OpenGL 3.30 com DisplayManager/Menu (ESC) ou fallback CPU 2D."""
@@ -99,7 +121,8 @@ class CityExplorerApp:
         if self._gl_renderer is not None:
             self._gl_renderer.release()
         self._win_size = self._backend.size
-        self._gl_renderer = ModernGLCityRenderer(self._backend.context, self._city, self._win_size, TILE_SIZE)
+        pct = self._display.settings.light_scale_pct if self._display is not None else 100
+        self._gl_renderer = ModernGLCityRenderer(self._backend.context, self._city, self._win_size, TILE_SIZE, light_scale_pct=pct)
         if self._menu is not None:
             self._menu.reload(self._backend.context)
 
@@ -117,7 +140,8 @@ class CityExplorerApp:
         store = SettingsStore(ROOT_DIR / DEFAULT_SETTINGS_FILENAME, resolutions)
         self._display = DisplayManager(self._backend, SdlSwapControl(), store, EventBus(), reloader=self)
         self._win_size = self._backend.size
-        self._gl_renderer = ModernGLCityRenderer(self._backend.context, self._city, self._win_size, TILE_SIZE)
+        pct = self._display.settings.light_scale_pct
+        self._gl_renderer = ModernGLCityRenderer(self._backend.context, self._city, self._win_size, TILE_SIZE, light_scale_pct=pct)
         self._menu = OptionsMenuController(self._backend.context, self._display, resolutions, self._on_settings_applied, start_open=False)
         self._on_settings_applied(self._display.settings)
 
@@ -131,14 +155,16 @@ class CityExplorerApp:
             self._backend.destroy()
 
     def _on_settings_applied(self, cfg: DisplaySettings) -> None:
-        """Sincroniza tamanho da janela, qualidade grafica (luzes) e limite de FPS/VSync."""
+        """Sincroniza janela, luzes/Escala da luz, VSync efetivo e limite de FPS."""
         if self._backend is not None:
             self._win_size = self._backend.size
         if self._gl_renderer is not None:
             self._gl_renderer.resize(*self._win_size)
-        profile = QUALITY_PROFILES[cfg.quality]
-        self._max_lights = min(CITY_MAX_GPU_LIGHTS, profile.max_lights * 2)
-        self._fps_cap = 0 if cfg.vsync else cfg.fps_limit
+            self._gl_renderer.set_light_scale_pct(cfg.light_scale_pct)
+        self._max_lights = min(CITY_MAX_GPU_LIGHTS, QUALITY_PROFILES[cfg.quality].max_lights * 2)
+        vsync_on = self._display.vsync_active if self._display is not None else cfg.vsync
+        hz = self._backend.refresh_rate() if self._backend is not None else TARGET_FPS
+        self._fps_cap = compute_effective_fps_cap(cfg.fps_limit, vsync_on, hz)
 
     def _run_cpu_window(self) -> None:
         """Executa fallback pygame 2D sem OpenGL (--cpu-renderer)."""
@@ -148,16 +174,36 @@ class CityExplorerApp:
         self._run_loop(renderer, pygame.time.Clock(), pygame.display.flip)
         renderer.release()
 
+    def _current_renderer(self, fallback: CityRenderer) -> CityRenderer:
+        """Retorna o renderer vigente (atualizado apos Plano B/recarga) em vez de instancia antiga."""
+        return self._gl_renderer if self._gl_renderer is not None else fallback
+
     def _run_loop(self, renderer: CityRenderer, pg_clock: pygame.time.Clock, flip_fn: object) -> None:
-        """Executa ciclo de eventos, menu ESC, fisica, relogio e renderizacao."""
-        running = True
+        """Executa ciclo separando tempo real (temporizadores) do passo de simulacao."""
+        last_t, running = time.perf_counter(), True
         while running:
-            dt = min(0.05, pg_clock.tick(self._fps_cap) / 1000.0)
-            self._elapsed_s += dt
-            active_r: CityRenderer = self._gl_renderer if self._gl_renderer is not None else renderer
-            running = self._poll_events(active_r) and (self._duration <= 0.0 or self._elapsed_s < self._duration)
-            self._update(dt)
-            self._render_frame(active_r, pg_clock.get_fps(), flip_fn)
+            pg_clock.tick(self._fps_cap)
+            now = time.perf_counter()
+            raw_dt, last_t = max(0.0, now - last_t), now
+            running = self.step_frame(renderer, raw_dt, pg_clock.get_fps(), flip_fn)
+
+    def step_frame(
+        self,
+        fallback_renderer: CityRenderer,
+        raw_dt: float,
+        fps: float,
+        flip_fn: object,
+        move_axis: tuple[float, float] | None = None,
+    ) -> bool:
+        """Processa um quadro usando sempre o renderer vigente apos eventos e confirmacao."""
+        self._elapsed_s += max(0.0, raw_dt)
+        if not self._poll_events(fallback_renderer):
+            return False
+        if self._duration > 0.0 and self._elapsed_s >= self._duration:
+            return False
+        self._update(max(0.0, raw_dt), move_axis)
+        self._render_frame(self._current_renderer(fallback_renderer), fps, flip_fn)
+        return True
 
     def _render_frame(self, renderer: CityRenderer, fps: float, flip_fn: object) -> None:
         """Renderiza cidade iluminada, sobrepoe menu de opcoes quando aberto e faz flip."""
@@ -168,23 +214,33 @@ class CityExplorerApp:
                 self._gl_renderer.render_overlay_texture(menu_tex)
         flip_fn()  # type: ignore[operator]
 
-    def _poll_events(self, renderer: CityRenderer) -> bool:
+    def _poll_events(self, fallback_renderer: CityRenderer) -> bool:
         """Processa fechamento, redimensionamento, menu ESC e atalhos da cidade."""
         for ev in pygame.event.get():
-            if not self._handle_event(renderer, ev):
+            if not self._handle_event(fallback_renderer, ev):
                 return False
         return True
 
-    def _handle_event(self, renderer: CityRenderer, ev: pygame.event.Event) -> bool:
-        """Roteia um unico evento pygame priorizando janela e menu de opcoes."""
+    def _handle_event(self, fallback_renderer: CityRenderer, ev: pygame.event.Event) -> bool:
+        """Roteia um unico evento pygame priorizando janela, dialogo ativo e menu ESC."""
         if ev.type in (pygame.QUIT, pygame.WINDOWCLOSE):
             return False
         if ev.type in (pygame.VIDEORESIZE, pygame.WINDOWRESIZED, pygame.WINDOWSIZECHANGED):
-            self._apply_resize(renderer, ev)
+            self._apply_resize(fallback_renderer, ev)
             return True
+        if self._dialogue.is_open and ev.type == pygame.KEYDOWN:
+            return self._handle_dialogue_key(ev.key)
         if self._menu is not None:
             return self._route_menu_event(ev)
         return True if ev.type != pygame.KEYDOWN else self._handle_key(ev.key)
+
+    def _handle_dialogue_key(self, key: int) -> bool:
+        """Avanca ou encerra caixa de dialogo ativa sem abrir o menu ESC no mesmo clique."""
+        if key == pygame.K_ESCAPE:
+            self._dialogue.close()
+        elif key in (pygame.K_e, pygame.K_SPACE, pygame.K_RETURN):
+            self._dialogue.advance()
+        return True
 
     def _route_menu_event(self, ev: pygame.event.Event) -> bool:
         """Entrega evento ao menu ESC impedindo vazamento para gameplay ao abrir/fechar."""
@@ -196,8 +252,8 @@ class CityExplorerApp:
             return True
         return True if ev.type != pygame.KEYDOWN else self._handle_key(ev.key)
 
-    def _apply_resize(self, renderer: CityRenderer, ev: pygame.event.Event) -> None:
-        """Sincroniza tamanho interno da janela, DisplayManager e buffers do renderer."""
+    def _apply_resize(self, fallback_renderer: CityRenderer, ev: pygame.event.Event) -> None:
+        """Sincroniza tamanho da janela, DisplayManager e redimensiona o renderer vigente."""
         if self._backend is not None and self._display is not None:
             self._win_size = self._backend.size
             self._display.resize(*self._win_size)
@@ -205,15 +261,29 @@ class CityExplorerApp:
             w = getattr(ev, "w", getattr(ev, "x", self._win_size[0]))
             h = getattr(ev, "h", getattr(ev, "y", self._win_size[1]))
             self._win_size = (max(64, int(w)), max(64, int(h)))
-        renderer.resize(*self._win_size)
+        self._current_renderer(fallback_renderer).resize(*self._win_size)
 
     def _handle_key(self, key: int) -> bool:
-        """Executa atalhos de controle do tempo, tocha e diagnostico."""
+        """Executa atalhos de interacao (E), controle do tempo, tocha e diagnostico."""
         if key == pygame.K_ESCAPE:
             return self._menu is not None
+        if key in (pygame.K_e, pygame.K_RETURN):
+            self._trigger_context_interact()
+            return True
         if not self._handle_clock_key(key):
             self._handle_view_key(key)
         return True
+
+    def _trigger_context_interact(self) -> None:
+        """Prioriza conversa com cidadao proximo ou aciona entrada/saida de porta."""
+        if self._session.fade_alpha > 0.0:
+            return
+        if self._citizens is not None:
+            near = self._citizens.find_nearby_citizen(self._session.player_x, self._session.player_y, self._session.active_interior, float(TILE_SIZE))
+            if near is not None:
+                self._dialogue.open(near[0], near[1], self._clock)
+                return
+        self._session.trigger_interact()
 
     def _handle_clock_key(self, key: int) -> bool:
         """Processa atalhos de relogio (P, T, [ e ]) retornando True se tratados."""
@@ -251,39 +321,69 @@ class CityExplorerApp:
         report = self._clock.jump_minutes(delta_min)
         self._npcs.on_clock_event(self._clock, report)
 
-    def _update(self, dt: float) -> None:
-        """Atualiza temporizador do menu e move jogador/relogio quando o menu esta fechado."""
+    def _update(self, raw_dt: float, move_axis: tuple[float, float] | None = None) -> None:
+        """Avanca menu, fade real de portas e simulacao (pausando passos durante dialogo)."""
         if self._menu is not None:
-            self._menu.update(dt)
+            self._menu.update(raw_dt)
             if self._menu.is_open:
                 return
+        self._session.update_fade(raw_dt)
+        sim_dt = min(raw_dt, MODAL_SPIKE_THRESHOLD_S)
+        ix, iy = (0.0, 0.0) if self._dialogue.is_open else (move_axis if move_axis is not None else self._read_move_axis())
+        self._advance_simulation(sim_dt, ix, iy)
+
+    def _read_move_axis(self) -> tuple[float, float]:
+        """Le teclas WASD/Setas retornando vetor bruto (ix, iy) em [-1, 1]."""
         keys = pygame.key.get_pressed()
         ix = float(keys[pygame.K_d] or keys[pygame.K_RIGHT]) - float(keys[pygame.K_a] or keys[pygame.K_LEFT])
         iy = float(keys[pygame.K_s] or keys[pygame.K_DOWN]) - float(keys[pygame.K_w] or keys[pygame.K_UP])
-        self._explorer.move(ix, iy, dt)
-        self._torch.x, self._torch.y = self._explorer.x, self._explorer.y
-        self._npcs.on_clock_event(self._clock, self._clock.advance(dt))
+        return (ix, iy)
+
+    def _advance_simulation(self, sim_dt: float, ix: float, iy: float) -> None:
+        """Integra fisica da cena ativa e relogio em subpassos <= 50 ms."""
+        remaining = sim_dt
+        while remaining > 1e-9:
+            step = min(remaining, MAX_SIM_SUBSTEP_S)
+            self._session.move(ix, iy, step)
+            self._torch.x, self._torch.y = self._session.player_x, self._session.player_y
+            self._npcs.on_clock_event(self._clock, self._clock.advance(step))
+            remaining -= step
 
     def _compute_camera(self) -> tuple[float, float]:
-        """Calcula origem (cam_x, cam_y) centralizada no explorador no espaco logico."""
+        """Calcula origem (cam_x, cam_y) centralizada na sala interna ou na cidade."""
         vw, vh = self._view_canvas_size()
-        z = self._debug.zoom
-        ww, wh = float(self._city.params.width * TILE_SIZE), float(self._city.params.height * TILE_SIZE)
-        return compute_clamped_camera(self._explorer.x, self._explorer.y, vw / z, vh / z, ww, wh)
+        return self._session.compute_camera(vw / self._debug.zoom, vh / self._debug.zoom)
 
     def _view_canvas_size(self) -> tuple[int, int]:
         """Retorna resolucao logica 960x540 no modo GPU ou tamanho de janela no modo CPU."""
         return (LOGICAL_WIDTH, LOGICAL_HEIGHT) if not self._use_cpu else self._win_size
 
+    def _visible_citizens(self) -> tuple[VisibleCitizen, ...]:
+        """Lista cidadaos atualmente na cena ativa (exterior ou interior corrente)."""
+        if self._citizens is None:
+            return ()
+        room = self._session.active_interior
+        return self._citizens.visible_in_interior(room) if room is not None else self._citizens.visible_in_exterior()
+
+    def _current_prompt(self) -> str:
+        """Retorna banner contextual de conversa com NPC ou entrada/saida de porta."""
+        if self._dialogue.is_open or self._session.fade_alpha > 0.0:
+            return ""
+        if self._citizens is not None:
+            near = self._citizens.find_nearby_citizen(self._session.player_x, self._session.player_y, self._session.active_interior, float(TILE_SIZE))
+            if near is not None:
+                return f"[E] Conversar: {near[0].name} ({near[0].role})"
+        return self._session.interaction_prompt()
+
     def _build_view_state(self, fps: float) -> CityViewState:
-        """Empacota CityViewState somente-leitura com frustum culling e viewport ativo."""
+        """Empacota CityViewState somente-leitura com interior, cidadaos, dialogo e fade."""
         cam_x, cam_y = self._compute_camera()
         vw, vh = self._view_canvas_size()
         cam = CameraRect(cam_x, cam_y, vw / self._debug.zoom, vh / self._debug.zoom)
-        lights = select_city_visible_lights(self._lights, self._culler, cam, self._clock.phase.value, self._max_lights)
+        lights = self._session.select_lights(self._lights, self._culler, cam, self._clock.phase.value, self._max_lights, self._torch)
         vp = self._display.viewport if self._display is not None else None
         return CityViewState(
-            self._explorer.x, self._explorer.y, self._explorer.radius, cam_x, cam_y, self._clock,
-            ambient_at(self._clock), celestial_at(self._clock), lights, self._npcs.states,
-            self._npcs.last_social_events, fps, self._torch.enabled, self._elapsed_s, self._debug, vp,
+            self._session.player_x, self._session.player_y, self._session.player_radius, cam_x, cam_y, self._clock, self._session.current_ambient(self._clock),
+            celestial_at(self._clock), lights, self._npcs.states, self._npcs.last_social_events, fps, self._torch.enabled, self._elapsed_s,
+            self._debug, vp, self._session.active_interior, self._session.fade_alpha, self._current_prompt(), self._visible_citizens(), self._dialogue.view(),
         )
