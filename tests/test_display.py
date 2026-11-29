@@ -372,3 +372,47 @@ def test_pygame_backend_fullscreen_falls_back_to_borderless_on_sdl_error() -> No
     backend._window = FailingExclusiveWindow()  # type: ignore[assignment]
     backend.set_fullscreen(1920, 1080)
     assert calls == ["set_windowed", "fullscreen:False", "fullscreen:True"]
+
+
+def test_sdl_library_discovery_finds_linux_pygame_ce_libs(tmp_path: pathlib.Path) -> None:
+    """Bug 4: encontra libSDL2 dentro da pasta irma pygame_ce.libs usada no Linux."""
+    from src.rendering.display.sdl_backend import find_sdl_library_candidates
+
+    pkg_dir = tmp_path / "site-packages" / "pygame"
+    libs_dir = tmp_path / "site-packages" / "pygame_ce.libs"
+    pkg_dir.mkdir(parents=True)
+    libs_dir.mkdir(parents=True)
+    sdl_core = libs_dir / "libSDL2-2.0-abc123.so.0"
+    sdl_img = libs_dir / "libSDL2_image-2.0.so.0"
+    sdl_core.write_bytes(b"")
+    sdl_img.write_bytes(b"")
+
+    candidates = find_sdl_library_candidates(pkg_dir)
+    assert sdl_core in candidates
+
+
+def test_display_manager_tracks_failed_vsync_and_non_persistent_apply(tmp_path: pathlib.Path) -> None:
+    """Bugs 4 e 6: diferencia VSync solicitado do ativo e suporta persist=False."""
+    class FailingSwapControl:
+        def set_vsync(self, enabled: bool) -> bool:
+            _ = enabled
+            return False
+
+        def get_vsync(self) -> int | None:
+            return None
+
+    backend = FakeWindowBackend()
+    store = SettingsStore(tmp_path / "settings.json", backend.list_supported_resolutions())
+    saved_orig = DisplaySettings(vsync=True, quality=QualityPreset.HIGH, light_scale_pct=100)
+    store.save(saved_orig)
+    mgr = DisplayManager(backend, FailingSwapControl(), store)
+
+    assert mgr.settings.vsync is True
+    assert mgr.vsync_active is False
+
+    # persist=False (usado por --no-vsync / --igpu-sim) nao sobrescreve settings.json
+    override = DisplaySettings(vsync=False, quality=QualityPreset.IGPU_SIM, light_scale_pct=50)
+    mgr.apply_mode(override, require_confirmation=False, persist=False)
+    assert mgr.settings.quality is QualityPreset.IGPU_SIM
+    assert store.load().quality is QualityPreset.HIGH
+    assert store.load().vsync is True

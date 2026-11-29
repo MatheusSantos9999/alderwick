@@ -86,7 +86,7 @@ class OptionsMenuController:
             dt: Passo de tempo em segundos.
         """
         if self._display.update_confirmation(dt):
-            self._state.sync_draft(self._display.settings)
+            self._state.sync_draft(self._display.settings, self._display.vsync_active)
             self._on_applied(self._display.settings)
 
     def get_overlay_texture(self, win_size: tuple[int, int]) -> moderngl.Texture | None:
@@ -221,7 +221,7 @@ class OptionsMenuController:
         elif action is MenuAction.RETURN_TITLE:
             self._state.open_title()
         elif action is MenuAction.OPEN_OPTIONS:
-            self._state.open_options(self._display.settings, self._state.screen)
+            self._state.open_options(self._display.settings, self._state.screen, self._display.vsync_active)
         else:
             return False
         return True
@@ -246,17 +246,17 @@ class OptionsMenuController:
     def _restore_default_settings(self) -> None:
         """Restaura configuracoes padrao no DisplayManager e sincroniza rascunho."""
         self._display.restore_defaults()
-        self._state.sync_draft(self._display.settings)
+        self._state.sync_draft(self._display.settings, self._display.vsync_active)
 
     def _confirm_pending_settings(self) -> None:
         """Confirma alteracao pendente gravando settings.json."""
         self._display.confirm_pending()
-        self._state.sync_draft(self._display.settings)
+        self._state.sync_draft(self._display.settings, self._display.vsync_active)
 
     def _revert_pending_settings(self) -> None:
         """Reverte imediatamente para a configuracao anterior antes do teste."""
         self._display.revert_pending()
-        self._state.sync_draft(self._display.settings)
+        self._state.sync_draft(self._display.settings, self._display.vsync_active)
 
     def _apply_draft_settings(self) -> None:
         """Aplica rascunho atual iniciando contagem de 10 s quando modo/resolucao mudam."""
@@ -264,6 +264,8 @@ class OptionsMenuController:
         self._display.apply_mode(self._state.draft, require_confirmation=needs_confirm)
         if needs_confirm:
             self._state.open_confirmation()
+        else:
+            self._state.sync_draft(self._display.settings, self._display.vsync_active)
 
     def _is_back_row_selected(self) -> bool:
         """Verifica se a linha 'Voltar' da tela OPTIONS foi acionada.

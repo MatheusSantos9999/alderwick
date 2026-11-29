@@ -99,42 +99,27 @@ class GameLoop:
         vsync_enabled: bool = False,
         clock_fn: Callable[[], float] = time.perf_counter,
         sleep_fn: Callable[[float], None] = time.sleep,
+        refresh_rate: int = TARGET_FPS,
     ) -> None:
-        """Cria o gerenciador do loop principal com relogio injetavel para testes.
-
-        Args:
-            callbacks: Implementacao de poll_events, fixed_update e render.
-            fps_limit: Teto de FPS (0 = ilimitado).
-            vsync_enabled: Se True, evita duplo pacing com time.sleep a >= 60 FPS.
-            clock_fn: Funcao de relogio monotonico em segundos.
-            sleep_fn: Funcao de espera usada pelo limitador de FPS.
-        """
-        self._callbacks = callbacks
+        """Cria o gerenciador do loop principal com relogio injetavel para testes."""
+        self._callbacks, self._clock, self._sleep = callbacks, clock_fn, sleep_fn
         self._fps_limit = max(0, fps_limit)
         self._vsync_enabled = vsync_enabled
-        self._clock = clock_fn
-        self._sleep = sleep_fn
+        self._refresh_rate = max(1, refresh_rate)
         self._accumulator: float = 0.0
         self._last_time: float = self._clock()
         self.metrics = FrameMetrics()
 
     def set_fps_limit(self, fps_limit: int) -> None:
-        """Atualiza o limite de quadros por segundo (0 desativa o limite).
-
-        Args:
-            fps_limit: Novo limite de FPS.
-        """
+        """Atualiza o limite de quadros por segundo (0 desativa o limite)."""
         self._fps_limit = max(0, fps_limit)
 
-    def set_pacing(self, fps_limit: int, vsync_enabled: bool) -> None:
-        """Atualiza limitador de FPS e estado de VSync coordenando o pacing.
-
-        Args:
-            fps_limit: Limite escolhido pelo jogador (0 = ilimitado).
-            vsync_enabled: Indica se VSync de hardware esta ativo.
-        """
+    def set_pacing(self, fps_limit: int, vsync_enabled: bool, refresh_rate: int | None = None) -> None:
+        """Atualiza limitador de FPS, estado efetivo de VSync e taxa do monitor."""
         self._fps_limit = max(0, fps_limit)
         self._vsync_enabled = vsync_enabled
+        if refresh_rate is not None:
+            self._refresh_rate = max(1, refresh_rate)
 
     def reset_clock(self) -> None:
         """Sincroniza relogio interno e zera acumulador apos pausas longas."""
@@ -183,7 +168,7 @@ class GameLoop:
         """
         if self._fps_limit <= 0:
             return
-        if self._vsync_enabled and self._fps_limit >= TARGET_FPS:
+        if self._vsync_enabled and self._fps_limit >= self._refresh_rate:
             return
         deadline = frame_start + (1.0 / float(self._fps_limit))
         coarse = deadline - self._clock() - HYBRID_SPIN_MARGIN_S

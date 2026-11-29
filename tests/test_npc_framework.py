@@ -126,3 +126,63 @@ def test_simulate_day_is_deterministic_across_two_runs() -> None:
     assert hash_a == hash_b
     assert any(ev["kind"] == "STATE" for ev in log_a)
     assert any(ev["kind"] == "SOCIAL" for ev in log_a)
+
+
+def test_npc_reevaluates_mid_phase_time_window_flags_and_24h_day_jump_without_hopping() -> None:
+    """Bug 5: reavalia tarefa no meio da fase, flags e salto de 24h preservando destino igual."""
+    from config.npc import InteractionPolicy
+    from src.domain.npc.models import NpcDefinition, ScheduleEntry, SpecialSchedule
+
+    city = load_city(CITY_PATH, POI_PATH)
+    rules = load_interaction_rules(RULES_PATH)
+    guard_def = next(d for d in load_npc_directory(FIXTURES_DIR) if d.npc_id == "fixture_guard")
+    timed_npc = NpcDefinition(
+        npc_id="timed_worker",
+        numeric_id=99,
+        tags=("merchant",),
+        home_ref="HOUSE",
+        work_ref="SHOP",
+        regular_schedule=(
+            ScheduleEntry("MANHA", 300, 480, ("PLAZA", "BENCH"), "MORNING_STROLL", Availability.FREE, InteractionPolicy.ANY),
+            ScheduleEntry("MANHA", 480, 720, ("PLAZA", "BENCH"), "OPEN_MARKET", Availability.FREE, InteractionPolicy.ANY),
+        ),
+        special_schedules=(
+            SpecialSchedule(
+                "day1_ceremony", 10, (), 1,
+                (ScheduleEntry(None, None, None, ("PLAZA",), "DAY1_CEREMONY", Availability.BUSY, InteractionPolicy.NONE),),
+            ),
+        ),
+    )
+
+    mgr = NPCManager(city.poi_catalog, rules, DeterministicRNG(CITY_SEED), (guard_def, timed_npc))
+    clock = GameClock(start_minute=475.0, day_index=0)  # 07:55 (MANHA)
+    mgr.initialize(clock)
+    assert mgr.states["timed_worker"].activity_id == "MORNING_STROLL"
+    assert mgr.states["fixture_guard"].activity_id != "ALERT_LOCKDOWN"
+
+    # 1. Avanca ate 08:00 (480) na MESMA fase MANHA -> tarefa OPEN_MARKET deve iniciar!
+    for _ in range(5):
+        rep = clock.jump_minutes(1.0)
+        mgr.on_clock_event(clock, rep)
+    assert clock.integer_minute == 480
+    assert mgr.states["timed_worker"].activity_id == "OPEN_MARKET"
+    locked_poi = mgr.states["timed_worker"].poi_id
+    locked_tile = mgr.states["timed_worker"].tile
+
+    # 2. Avanca minutos 08:01..08:04 na mesma agenda -> NAO troca de lugar a cada minuto
+    for _ in range(4):
+        rep = clock.jump_minutes(1.0)
+        mgr.on_clock_event(clock, rep)
+        assert mgr.states["timed_worker"].poi_id == locked_poi
+        assert mgr.states["timed_worker"].tile == locked_tile
+
+    # 3. Flag ALERTA recebida na MESMA fase e MESMO minuto -> guarda reage imediatamente!
+    rep_same = clock.jump_minutes(0.0)
+    mgr.on_clock_event(clock, rep_same, world_flags=frozenset({"ALERTA"}))
+    assert mgr.states["fixture_guard"].activity_id == "ALERT_LOCKDOWN"
+
+    # 4. Salto exato de 24h (1440 min) para mesma hora/minuto no Dia 1 -> agenda do Dia 1 ativa!
+    rep_24h = clock.jump_minutes(1440.0)
+    assert rep_24h.day_changed is True and rep_24h.phase_changed is False and rep_24h.minute_changed is False
+    mgr.on_clock_event(clock, rep_24h)
+    assert mgr.states["timed_worker"].activity_id == "DAY1_CEREMONY"

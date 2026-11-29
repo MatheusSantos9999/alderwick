@@ -72,6 +72,8 @@ class NPCManager:
         self._controller = controller or SimpleBehaviorController()
         self._pathfinder = pathfinder or NullPathfinder()
         self._states: dict[str, BehaviorState] = {}
+        self._active_keys: dict[str, tuple[int, str, str, ScheduleEntry | None]] = {}
+        self._last_flags: frozenset[str] = frozenset()
         self._last_social_events: tuple[SocialEvent, ...] = ()
 
     @property
@@ -88,6 +90,7 @@ class NPCManager:
         """Posiciona todos os NPCs carregados para o horario inicial do relogio."""
         if not self._defs:
             return []
+        self._last_flags = world_flags
         return self._refresh_all(clock, world_flags)
 
     def on_clock_event(
@@ -96,22 +99,39 @@ class NPCManager:
         report: ClockTickReport,
         world_flags: frozenset[str] = frozenset(),
     ) -> list[dict[str, Any]]:
-        """Atualiza NPCs apenas quando ha evento de mudanca de fase ou minuto (nunca por frame)."""
-        if not self._defs or (not report.phase_changed and not report.minute_changed):
+        """Reavalia agendas quando minuto, fase, dia ou flags mudam sem trocar destino igual."""
+        flags_changed = world_flags != self._last_flags
+        if not self._defs or (not report.phase_changed and not report.minute_changed and not report.day_changed and not flags_changed):
             return []
-        events = self._refresh_all(clock, world_flags) if report.phase_changed or not self._states else []
+        self._last_flags = world_flags
+        events = self._refresh_all(clock, world_flags)
         social = self._social.evaluate(clock, self._defs, self._states)
         self._last_social_events = social
         return events + [ev.to_event_dict() for ev in social]
 
     def _refresh_all(self, clock: GameClock, world_flags: frozenset[str]) -> list[dict[str, Any]]:
-        """Reavalia agendas em ordem deterministica e aplica via controller/pathfinder."""
+        """Reavalia agendas em ordem deterministica preservando destino se a agenda nao mudou."""
         out: list[dict[str, Any]] = []
         for npc_id, npc_def in self._defs.items():
-            ev = self._refresh_single(npc_id, npc_def, clock, world_flags)
+            ev = self._maybe_refresh_npc(npc_id, npc_def, clock, world_flags)
             if ev is not None:
                 out.append(ev)
         return out
+
+    def _maybe_refresh_npc(
+        self,
+        npc_id: str,
+        npc_def: NpcDefinition,
+        clock: GameClock,
+        world_flags: frozenset[str],
+    ) -> dict[str, Any] | None:
+        """Reavalia um NPC somente quando (dia, fase, origem, entrada) mudar."""
+        entry, source = ScheduleResolver.select_entry(npc_def, clock, world_flags)
+        key = (clock.day_index, clock.phase.value, source, entry)
+        if npc_id in self._states and self._active_keys.get(npc_id) == key:
+            return None
+        self._active_keys[npc_id] = key
+        return self._refresh_single(npc_id, npc_def, clock, world_flags)
 
     def _refresh_single(
         self,

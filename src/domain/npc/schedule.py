@@ -87,6 +87,15 @@ class ScheduleResolver:
     """Resolve deterministicamente o BehaviorState de um NPC com memoria limitada."""
 
     @staticmethod
+    def select_entry(
+        npc_def: NpcDefinition,
+        clock: GameClock,
+        world_flags: frozenset[str],
+    ) -> tuple[ScheduleEntry | None, str]:
+        """Retorna a entrada ativa e a origem (REGULAR/SPECIAL) sem sortear destino."""
+        return _select_schedule_entry(npc_def, clock, world_flags)
+
+    @staticmethod
     def resolve(
         npc_def: NpcDefinition,
         clock: GameClock,

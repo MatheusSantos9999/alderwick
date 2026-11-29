@@ -18,6 +18,7 @@ class DisplayChangedEvent:
     settings: DisplaySettings
     viewport: ViewportRect
     pending_confirmation: bool
+    vsync_active: bool = False
 
 
 @dataclass
@@ -57,7 +58,10 @@ class PendingConfirmation:
         if not self.active or dt <= 0.0:
             return False
         self.remaining_seconds = max(0.0, self.remaining_seconds - dt)
-        return self.remaining_seconds <= 0.0
+        if self.remaining_seconds <= 1e-9:
+            self.remaining_seconds = 0.0
+            return True
+        return False
 
 
 class DisplayManager:
@@ -89,8 +93,14 @@ class DisplayManager:
         self._reloader = reloader
         self._calc = calculator or ViewportCalculator()
         self._confirmation = PendingConfirmation()
+        self._vsync_active: bool = False
         self._settings = self._store.load()
         self._viewport = self._apply_now(self._settings)
+
+    @property
+    def vsync_active(self) -> bool:
+        """Informa se o VSync foi efetivamente aplicado pelo driver/SDL2."""
+        return self._vsync_active
 
     @property
     def settings(self) -> DisplaySettings:
@@ -123,24 +133,17 @@ class DisplayManager:
         self,
         new_settings: DisplaySettings,
         require_confirmation: bool = False,
+        persist: bool = True,
     ) -> ViewportRect:
-        """Aplica novas configuracoes de video com confirmacao opcional de 10 s.
-
-        Args:
-            new_settings: Configuracao desejada pelo jogador.
-            require_confirmation: Se True, inicia contagem regressiva de 10 s.
-
-        Returns:
-            Novo ViewportRect resultante.
-        """
-        previous = self._settings
-        self._settings = new_settings
+        """Aplica novas configuracoes de video com confirmacao e persistencia opcionais."""
+        previous, self._settings = self._settings, new_settings
         self._viewport = self._apply_now(new_settings)
         if require_confirmation:
             self._confirmation.start(previous, CONFIRM_TIMEOUT_SECONDS)
         else:
             self._confirmation.clear()
-            self._store.save(new_settings)
+            if persist:
+                self._store.save(new_settings)
         self._publish_change()
         return self._viewport
 
@@ -236,10 +239,19 @@ class DisplayManager:
             self._backend.set_fullscreen(cfg.width, cfg.height)
         else:
             self._backend.set_borderless()
-        self._swap.set_vsync(cfg.vsync)
+        self._apply_vsync(cfg.vsync)
         self._verify_or_reload()
         win_w, win_h = self._backend.size
         return self._calc.compute(win_w, win_h, cfg.scale_mode)
+
+    def _apply_vsync(self, requested: bool) -> None:
+        """Aplica VSync via SDL2 diferenciando valor solicitado do efetivamente ativo."""
+        applied = self._swap.set_vsync(requested)
+        actual = self._swap.get_vsync()
+        if actual is not None:
+            self._vsync_active = actual != 0
+        else:
+            self._vsync_active = bool(applied and requested)
 
     def _verify_or_reload(self) -> None:
         """Executa Plano B de recarga de VRAM caso o contexto OpenGL falhe."""
@@ -256,5 +268,6 @@ class DisplayManager:
             settings=self._settings,
             viewport=self._viewport,
             pending_confirmation=self._confirmation.active,
+            vsync_active=self._vsync_active,
         )
         self._bus.publish(event)

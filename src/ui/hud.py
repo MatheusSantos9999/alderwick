@@ -63,23 +63,15 @@ class DiagnosticsHud:
         settings: DisplaySettings,
         viewport: ViewportRect,
         igpu_sim: bool,
+        vsync_active: bool | None = None,
     ) -> None:
-        """Re-rasteriza o HUD apenas a cada HUD_REFRESH_INTERVAL_S segundos.
-
-        Args:
-            dt: Tempo decorrido em segundos.
-            metrics: Metricas de FPS e frame time do GameLoop.
-            profiler: Tempos medios de GPU por estagio.
-            stats: Estatisticas do ultimo quadro de iluminacao.
-            settings: Configuracoes de exibicao ativas.
-            viewport: Viewport atual.
-            igpu_sim: Indica se o modo --igpu-sim esta ativo.
-        """
+        """Re-rasteriza o HUD apenas a cada HUD_REFRESH_INTERVAL_S segundos."""
         self._elapsed_since_refresh += dt
         if self._elapsed_since_refresh < HUD_REFRESH_INTERVAL_S:
             return
         self._elapsed_since_refresh = 0.0
-        lines = self._format_lines(metrics, profiler, stats, settings, viewport, igpu_sim)
+        eff_vsync = settings.vsync if vsync_active is None else vsync_active
+        lines = self._format_lines(metrics, profiler, stats, settings, viewport, igpu_sim, eff_vsync)
         self._upload_lines(lines)
 
     def reload(self, ctx: moderngl.Context) -> None:
@@ -106,20 +98,17 @@ class DiagnosticsHud:
         settings: DisplaySettings,
         viewport: ViewportRect,
         igpu_sim: bool,
+        vsync_active: bool = True,
     ) -> list[str]:
-        """Monta as linhas de texto exibidas no painel de diagnostico.
-
-        Returns:
-            Lista de strings legiveis para renderizacao.
-        """
-        g = profiler.averages_ms()
-        tag = " [--igpu-sim]" if igpu_sim else ""
+        """Monta as linhas de texto exibidas no painel de diagnostico."""
+        g, tag = profiler.averages_ms(), (" [--igpu-sim]" if igpu_sim else "")
+        vs_txt = "ON" if vsync_active else ("REQ/OFF" if settings.vsync else "OFF")
         return [
             f"GPU: {self._ctx.info.get('GL_RENDERER', '?')} | {settings.quality.value.upper()}{tag}",
             f"FPS: {metrics.fps():6.1f} | Frame: {metrics.average_frame_ms():5.2f} ms (p95: {metrics.p95_frame_ms():5.2f} ms)",
             f"GPU Total: {profiler.total_ms():5.3f} ms | cena={g['scene']:.3f} sh1d={g['shadow_1d']:.3f} luz={g['light_accum']:.3f} comp={g['composite']:.3f} pres={g['present']:.3f}",
             f"Luzes ativas: {stats.active_lights} (rebuilds 1D: {stats.shadow_rebuilds}) | LightTex: {stats.light_tex_size[0]}x{stats.light_tex_size[1]} | PCF: {stats.soft_shadow_taps} taps",
-            f"Saída: {settings.mode.value} | Viewport: {viewport.width}x{viewport.height} ({viewport.scale_x:.2f}x {settings.scale_mode.value}) | VSync: {settings.vsync}",
+            f"Saída: {settings.mode.value} | Viewport: {viewport.width}x{viewport.height} ({viewport.scale_x:.2f}x {settings.scale_mode.value}) | VSync: {vs_txt}",
             "Controles: [WASD/Setas] Mover  [L] 3/8 Luzes  [O] Oclusores  [F3] HUD  [R] Relatório  [ESC] Menu/Opções",
         ]
 

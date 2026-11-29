@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import ctypes.util
 import pathlib
 
 import moderngl
@@ -15,12 +16,33 @@ from config.display import (
     MIN_WINDOW_WIDTH,
     RESOLUTION_PRESETS,
 )
+from config.performance import TARGET_FPS
 
 GL_MAJOR_VERSION: int = 3
 GL_MINOR_VERSION: int = 3
 SENTINEL_BYTES: bytes = bytes([42, 137, 211, 255] * 4)
 SENTINEL_SIZE: tuple[int, int] = (2, 2)
+SDL_LIB_PATTERNS: tuple[str, ...] = ("*SDL2*.dll", "*SDL2*.so*", "*SDL2*.dylib")
+SDL_SIBLING_DIRS: tuple[str, ...] = ("pygame_ce.libs", "pygame.libs")
 EXCLUDED_SDL_SUBSTRINGS: tuple[str, ...] = ("image", "mixer", "ttf")
+
+
+def find_sdl_library_candidates(pkg_dir: pathlib.Path) -> list[pathlib.Path]:
+    """Lista bibliotecas SDL2 em pygame/, pygame_ce.libs/ e pygame.libs/ (Linux/Win/macOS).
+
+    Args:
+        pkg_dir: Diretorio do pacote pygame importado.
+
+    Returns:
+        Lista ordenada de caminhos candidatos existentes.
+    """
+    dirs = [pkg_dir, *(pkg_dir.parent / name for name in SDL_SIBLING_DIRS)]
+    found: list[pathlib.Path] = []
+    for base in dirs:
+        if base.is_dir():
+            for pat in SDL_LIB_PATTERNS:
+                found.extend(sorted(base.glob(pat)))
+    return found
 
 
 class SdlSwapControl:
@@ -54,18 +76,21 @@ class SdlSwapControl:
         return int(self._lib.SDL_GL_GetSwapInterval())
 
     def _load_sdl_library(self) -> ctypes.CDLL | None:
-        """Localiza SDL2.dll ou libSDL2.so e configura assinaturas ctypes.
-
-        Returns:
-            Handle CDLL pronto ou None caso nao encontrado.
-        """
+        """Localiza SDL2 em pygame/, pygame_ce.libs/ ou biblioteca de sistema."""
         pkg_dir = pathlib.Path(pygame.__file__).resolve().parent
-        candidates = list(pkg_dir.glob("*SDL2*.dll")) + list(pkg_dir.glob("*SDL2*.so*"))
-        for candidate in candidates:
+        for candidate in find_sdl_library_candidates(pkg_dir):
             lib = self._try_bind_candidate(candidate)
             if lib is not None:
                 return lib
-        return None
+        sys_sdl = ctypes.util.find_library("SDL2")
+        return self._try_bind_name(sys_sdl) if sys_sdl else None
+
+    def _try_bind_name(self, lib_name: str) -> ctypes.CDLL | None:
+        """Tenta vincular SDL2 resolvida por ctypes.util.find_library."""
+        try:
+            return self._configure_swap_signatures(ctypes.CDLL(lib_name))
+        except (OSError, AttributeError):
+            return None
 
     def _try_bind_candidate(self, path: pathlib.Path) -> ctypes.CDLL | None:
         """Tenta vincular as funcoes de swap em uma candidata de biblioteca SDL2.
@@ -143,6 +168,14 @@ class PygameWindowBackend:
         """
         width, height = self._window.size
         return (int(width), int(height))
+
+    def refresh_rate(self) -> int:
+        """Retorna taxa de atualizacao do monitor em Hz (ou TARGET_FPS se indisponivel)."""
+        try:
+            hz = int(pygame.display.get_current_refresh_rate())
+            return hz if hz > 0 else TARGET_FPS
+        except (AttributeError, pygame.error):
+            return TARGET_FPS
 
     def set_windowed(self, width: int, height: int) -> None:
         """Volta ao modo janela chamando restore() antes de redimensionar (Spike 1a).

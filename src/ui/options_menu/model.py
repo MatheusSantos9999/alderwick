@@ -106,6 +106,7 @@ class OptionsMenuState:
         self._return_screen = MenuScreen.TITLE
         self._selected = 0
         self._draft = initial_settings
+        self._vsync_active: bool | None = None
 
     @property
     def screen(self) -> MenuScreen:
@@ -180,14 +181,15 @@ class OptionsMenuState:
         self._screen = MenuScreen.HIDDEN
         self._selected = 0
 
-    def open_options(self, current: DisplaySettings, return_to: MenuScreen) -> None:
-        """Abre a tela de opcoes sincronizando o rascunho com a configuracao ativa.
-
-        Args:
-            current: Configuracao atualmente aplicada.
-            return_to: Tela para onde voltar ao fechar opcoes (TITLE ou PAUSE).
-        """
+    def open_options(
+        self,
+        current: DisplaySettings,
+        return_to: MenuScreen,
+        vsync_active: bool | None = None,
+    ) -> None:
+        """Abre a tela de opcoes sincronizando rascunho e estado real de VSync."""
         self._draft = current
+        self._vsync_active = vsync_active
         self._return_screen = return_to
         self._screen = MenuScreen.OPTIONS
         self._selected = 0
@@ -197,13 +199,11 @@ class OptionsMenuState:
         self._screen = MenuScreen.CONFIRM_DISPLAY
         self._selected = 0
 
-    def sync_draft(self, current: DisplaySettings) -> None:
-        """Atualiza o rascunho apos restauracao de padroes ou reversao automatica.
-
-        Args:
-            current: Configuracao ativa no DisplayManager.
-        """
+    def sync_draft(self, current: DisplaySettings, vsync_active: bool | None = None) -> None:
+        """Atualiza o rascunho e o estado efetivo de VSync apos aplicar ou reverter."""
         self._draft = current
+        if vsync_active is not None:
+            self._vsync_active = vsync_active
         if self._screen is MenuScreen.CONFIRM_DISPLAY:
             self._screen = MenuScreen.OPTIONS
             self._selected = 0
@@ -357,16 +357,13 @@ class OptionsMenuState:
         return (*self._video_option_items(), *self._action_option_items())
 
     def _video_option_items(self) -> tuple[MenuItem, ...]:
-        """Monta as sete linhas ajustaveis de video e qualidade grafica.
-
-        Returns:
-            Tupla com modo, resolucao, escala, VSync, FPS, qualidade e luz.
-        """
+        """Monta as sete linhas ajustaveis de video e qualidade grafica."""
         d = self._draft
         fps_txt = "Ilimitado" if d.fps_limit == 0 else f"{d.fps_limit} FPS"
+        vsync_txt = "Ligado (indisp.)" if (d.vsync and self._vsync_active is False) else ("Ligado" if d.vsync else "Desligado")
         rows = (
             ("Modo", MODE_LABELS[d.mode]), ("Resolução", f"{d.width}x{d.height}"),
-            ("Escala", SCALE_LABELS[d.scale_mode]), ("VSync", "Ligado" if d.vsync else "Desligado"),
+            ("Escala", SCALE_LABELS[d.scale_mode]), ("VSync", vsync_txt),
             ("Limite de FPS", fps_txt), ("Qualidade", QUALITY_LABELS[d.quality]),
             ("Escala da luz", f"{d.light_scale_pct}%"),
         )

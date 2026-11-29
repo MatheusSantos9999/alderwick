@@ -152,3 +152,57 @@ def test_menu_portuguese_accents_and_zero_overflow_across_resolutions() -> None:
             assert renderer._font_title.size(state.title_text())[0] <= inner_w
             assert renderer._font_hint.size(state.hint_text())[0] <= inner_w
             assert layout.hint_y + renderer._font_hint.get_linesize() <= layout.panel.bottom
+
+
+def test_vsync_unavailable_label_and_loop_respects_fps_below_high_refresh() -> None:
+    """Bug 4: menu mostra VSync indisponivel e GameLoop limita 60 FPS em monitor 144 Hz."""
+    initial = DisplaySettings(vsync=True, fps_limit=60)
+    state = OptionsMenuState(initial, (DEFAULT_WINDOW_SIZE,), MenuScreen.PAUSE)
+    state.open_options(initial, MenuScreen.PAUSE, vsync_active=False)
+    vsync_item = next(item for item in state.items() if item.label == "VSync")
+    assert vsync_item.value == "Ligado (indisp.)"
+
+    sleeps: list[float] = []
+    now = [0.0]
+
+    def clock_fn() -> float:
+        now[0] += 0.002
+        return now[0]
+
+    loop = GameLoop(ScriptedCallbacks(2), fps_limit=60, vsync_enabled=True, clock_fn=clock_fn, sleep_fn=sleeps.append, refresh_rate=144)
+    assert loop.step() is True
+    assert len(sleeps) == 1
+
+
+def test_sandbox_key_d_does_not_toggle_profiler_and_flags_do_not_overwrite_settings(tmp_path: pathlib.Path) -> None:
+    """Bug 6: tecla D nao alterna profiler (so F3) e flags CLI nao sobrescrevem settings.json."""
+    import pygame
+    from main import AlderwickApp
+
+    class SpyProfiler:
+        def __init__(self) -> None:
+            self.enabled = True
+
+        def set_enabled(self, flag: bool) -> None:
+            self.enabled = flag
+
+    app = object.__new__(AlderwickApp)
+    app._profiler = SpyProfiler()  # type: ignore[assignment]
+    app._show_occluders = False
+    app._handle_gameplay_key(pygame.K_d)
+    assert app._profiler.enabled is True
+    app._handle_gameplay_key(pygame.K_F3)
+    assert app._profiler.enabled is False
+
+    # Verifica _apply_launch_overrides com --no-vsync e --igpu-sim sem alterar settings.json
+    backend = FakeWindowBackend()
+    swap = FakeSwapControl()
+    store = SettingsStore(tmp_path / "settings.json", backend.list_supported_resolutions())
+    orig = DisplaySettings(vsync=True, quality=QualityPreset.HIGH, light_scale_pct=100)
+    store.save(orig)
+    app._display = DisplayManager(backend, swap, store)
+    app._igpu_sim, app._no_vsync = True, True
+    app._apply_launch_overrides()
+    assert app._display.settings.quality is QualityPreset.IGPU_SIM
+    assert app._display.settings.vsync is False
+    assert store.load() == orig
