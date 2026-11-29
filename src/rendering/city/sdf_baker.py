@@ -37,11 +37,36 @@ class CitySdfBaker:
             world_size: Dimensao (largura, altura) total do mundo em pixels.
             shader_loader: Carregador opcional de arquivos .glsl.
         """
+        self._init_from_grids(
+            ctx, build_city_occluder_grid(city), build_city_heightmap(city), world_size, shader_loader
+        )
+
+    @classmethod
+    def from_grids(
+        cls,
+        ctx: moderngl.Context,
+        occ_grid: np.ndarray,
+        h_grid: np.ndarray,
+        world_size: tuple[float, float],
+        shader_loader: ShaderLoader | None = None,
+    ) -> CitySdfBaker:
+        """Executa JFA 2D SDF diretamente sobre matrizes de oclusores/altura (ex.: interior)."""
+        baker = cls.__new__(cls)
+        baker._init_from_grids(ctx, occ_grid, h_grid, world_size, shader_loader)
+        return baker
+
+    def _init_from_grids(
+        self,
+        ctx: moderngl.Context,
+        occ_grid: np.ndarray,
+        h_grid: np.ndarray,
+        world_size: tuple[float, float],
+        shader_loader: ShaderLoader | None = None,
+    ) -> None:
+        """Envia matrizes uint8 para a GPU e executa o pipeline Jump Flooding uma vez."""
         self._ctx = ctx
         self._world_size = world_size
         self._loader = shader_loader or ShaderLoader()
-        occ_grid = build_city_occluder_grid(city)
-        h_grid = build_city_heightmap(city)
         self._height_tex = self._upload_r8(h_grid, moderngl.LINEAR)
         self._occ_tex = self._upload_r8(occ_grid, moderngl.NEAREST)
         self._sdf_tex = self._bake_jfa_sdf(occ_grid.shape[1], occ_grid.shape[0])
