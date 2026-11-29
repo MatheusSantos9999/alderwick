@@ -18,6 +18,8 @@ class TileId(IntEnum):
     GROUND_WATER = 5
     GROUND_BRIDGE = 6
     GROUND_SIDEWALK = 7
+    GROUND_STEP_STONES = 8
+    GROUND_STAIRS = 9
     WALL_PERIMETER = 10
     WALL_GATE_ARCH = 11
     WALL_STONE_FRONT = 12
@@ -35,6 +37,9 @@ class TileId(IntEnum):
     PROP_CRATE = 34
     PROP_SIGN = 35
     PROP_LAUNDRY_DOCK = 36
+    PROP_WOOD_SHED = 37
+    PROP_HANDCART = 38
+    PROP_IRON_FENCE = 39
 
 
 @dataclass(frozen=True)
@@ -67,6 +72,15 @@ class TileDefinition:
 
 def _ground_defs() -> tuple[TileDefinition, ...]:
     """Retorna definicoes dos tiles da camada ground."""
+    return (
+        *_ground_base_defs(),
+        TileDefinition(TileId.GROUND_STEP_STONES, "GROUND_STEP_STONES", "ground", False, False, (124, 146, 98), "Pedras de passo sobre grama de parques e jardins", ("stepping",), "tileset_ground_water"),
+        TileDefinition(TileId.GROUND_STAIRS, "GROUND_STAIRS", "ground", False, False, (164, 156, 142), "Degraus de pedra em acessos de pracas e cais", ("steps",), "tileset_walls_borders"),
+    )
+
+
+def _ground_base_defs() -> tuple[TileDefinition, ...]:
+    """Retorna definicoes base de grama, terra, rua, praca, agua e ponte."""
     return (
         TileDefinition(TileId.GROUND_GRASS, "GROUND_GRASS", "ground", False, False, (76, 128, 66), "Grama medieval de parque e jardins", ("plain", "tuft", "clover"), "tileset_ground_water"),
         TileDefinition(TileId.GROUND_DIRT, "GROUND_DIRT", "ground", False, False, (146, 114, 78), "Trilha de terra batida", ("plain", "edge"), "tileset_ground_water"),
@@ -102,15 +116,25 @@ def _structure_defs() -> tuple[TileDefinition, ...]:
 
 
 def _prop_defs() -> tuple[TileDefinition, ...]:
-    """Retorna definicoes dos props urbanos nao bloqueadores de corredores."""
+    """Retorna definicoes completas dos props urbanos exteriores."""
+    return (
+        *_prop_core_defs(),
+        TileDefinition(TileId.PROP_WOOD_SHED, "PROP_WOOD_SHED", "props", True, False, (128, 92, 60), "Abrigo coberto de lenha em quintais e oficinas", ("shed",), "sprites_exterior_landmarks"),
+        TileDefinition(TileId.PROP_HANDCART, "PROP_HANDCART", "props", True, False, (144, 108, 68), "Carroca de carga estacionada no mercado", ("cart",), "sprites_exterior_landmarks"),
+        TileDefinition(TileId.PROP_IRON_FENCE, "PROP_IRON_FENCE", "props", True, False, (112, 118, 126), "Grade de pedra e ferro delimitando santuarios", ("fence",), "tileset_walls_borders"),
+    )
+
+
+def _prop_core_defs() -> tuple[TileDefinition, ...]:
+    """Retorna definicoes dos props urbanos basicos de praca, mercado e parque."""
     return (
         TileDefinition(TileId.PROP_FOUNTAIN, "PROP_FOUNTAIN", "props", True, False, (96, 178, 212), "Fonte de pedra ornamental da praca", ("basin",), "sprites_props_lights"),
         TileDefinition(TileId.PROP_BENCH, "PROP_BENCH", "props", False, False, (152, 108, 64), "Banco de madeira e ferro para descanso", ("horizontal",), "sprites_props_lights"),
         TileDefinition(TileId.PROP_STALL, "PROP_STALL", "props", True, False, (194, 66, 62), "Barraca listrada do mercado Cheapside", ("awning",), "sprites_props_lights"),
         TileDefinition(TileId.PROP_TREE, "PROP_TREE", "props", True, True, (48, 104, 52), "Arvore frondosa de parque/praca", ("canopy",), "tileset_ground_water"),
         TileDefinition(TileId.PROP_CRATE, "PROP_CRATE", "props", True, False, (158, 118, 70), "Conjunto de barris e caixotes de carga", ("cluster",), "sprites_props_lights"),
-        TileDefinition(TileId.PROP_SIGN, "PROP_SIGN", "props", False, False, (218, 180, 74), "Placa indicativa e marco de distrito", ("post",), "sprites_props_lights"),
-        TileDefinition(TileId.PROP_LAUNDRY_DOCK, "PROP_LAUNDRY_DOCK", "props", False, False, (166, 146, 118), "Pequeno deque de lavanderia junto a agua", ("dock",), "tileset_walls_borders"),
+        TileDefinition(TileId.PROP_SIGN, "PROP_SIGN", "props", False, False, (218, 180, 74), "Placa indicativa e quadro de avisos", ("post",), "sprites_guild_signs"),
+        TileDefinition(TileId.PROP_LAUNDRY_DOCK, "PROP_LAUNDRY_DOCK", "props", False, False, (166, 146, 118), "Deque de lavanderia junto a agua", ("dock",), "sprites_exterior_landmarks"),
     )
 
 

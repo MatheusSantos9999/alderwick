@@ -7,8 +7,8 @@ from enum import StrEnum
 # Identidade deterministica do mapa versionado (R6-R8)
 CITY_SEED: int = 20260417
 CITY_SCHEMA_VERSION: int = 1
-CITY_GENERATOR_VERSION: str = "1.0.0"
-GOLDEN_SHA256: str | None = "19801618813c0eacb64b949ee467c96285b1dc91ee84ff949f883e39bc7e1259"
+CITY_GENERATOR_VERSION: str = "2.0.0"
+GOLDEN_SHA256: str | None = "327cc681bf8833c648bc68f5ff4cf7783652713ce9b7f4abc1c7b81d0d2f1980"
 
 # Dimensoes da grade e geometria viaria (100% independentes de TILE_SIZE e resolucao)
 CITY_WIDTH_TILES: int = 128
@@ -83,17 +83,17 @@ class BuildingKind(StrEnum):
     GUARDHOUSE = "GUARDHOUSE"
 
 
-# Pegadas (min_w, min_h, max_w, max_h) em tiles — proibido gerar casas minusculas
+# Pegadas (min_w, min_h, max_w, max_h) em tiles — proporcao 2 pavimentos Hi-Bit 2D
 BUILDING_FOOTPRINTS: dict[str, tuple[int, int, int, int]] = {
     BuildingKind.CLOCK_TOWER: (8, 10, 8, 10),
-    BuildingKind.HOUSE: (5, 4, 8, 6),
-    BuildingKind.SHOP: (6, 5, 9, 6),
-    BuildingKind.BAKERY: (6, 5, 8, 6),
-    BuildingKind.BLACKSMITH: (7, 5, 9, 6),
-    BuildingKind.TAVERN_INN: (9, 6, 12, 8),
-    BuildingKind.TEMPLE: (8, 6, 11, 8),
-    BuildingKind.CIVIC_HALL: (8, 6, 10, 7),
-    BuildingKind.GUARDHOUSE: (5, 4, 7, 5),
+    BuildingKind.HOUSE: (6, 6, 8, 7),
+    BuildingKind.SHOP: (6, 6, 9, 7),
+    BuildingKind.BAKERY: (7, 6, 9, 7),
+    BuildingKind.BLACKSMITH: (8, 6, 10, 7),
+    BuildingKind.TAVERN_INN: (10, 7, 13, 8),
+    BuildingKind.TEMPLE: (9, 7, 11, 8),
+    BuildingKind.CIVIC_HALL: (9, 7, 11, 8),
+    BuildingKind.GUARDHOUSE: (6, 5, 7, 6),
 }
 
 # Horarios de funcionamento (TimePhase) e janelas emissivas por tipo de edificio

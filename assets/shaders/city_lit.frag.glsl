@@ -14,6 +14,7 @@ uniform vec2 u_world_size;
 uniform float u_tile_size;
 uniform vec3 u_ambient_rgb;
 uniform float u_emissive_gain;
+uniform int u_light_only;
 
 uniform vec2 u_shadow_dir_2d;
 uniform float u_shadow_length_scale;
@@ -192,7 +193,11 @@ void main() {
     vec3 local_light = accumulate_local_lights(frag_world);
     vec3 total_light = sky_and_sun + local_light;
     vec3 excess = max(total_light - vec3(1.0), vec3(0.0));
-    vec3 safe_light = min(total_light, vec3(1.0)) + excess / (vec3(1.0) + excess * 2.5);
+    vec3 safe_light = min(total_light, vec3(1.0)) + excess / (vec3(1.0) + excess * 1.25);
+    if (u_light_only != 0) {
+        frag_color = vec4(safe_light, 1.0);
+        return;
+    }
     vec3 lit = albedo * safe_light + emissive * u_emissive_gain;
     frag_color = vec4(min(lit, vec3(1.0)), 1.0);
 }

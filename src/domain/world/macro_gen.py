@@ -1,4 +1,4 @@
-"""Gerador macro deterministico: muralha, 4 portoes, praca central, torre, avenidas e pool."""
+"""Gerador macro urbano v2.0 (Lynch/Sitte/Alexander): praca emoldurada, hub sul e Millwash."""
 
 from __future__ import annotations
 
@@ -81,14 +81,7 @@ class CityGrid:
 
 
 def build_district_specs(include_pool: bool) -> tuple[DistrictSpec, ...]:
-    """Define retangulos disjuntos para todos os distritos da cidade.
-
-    Args:
-        include_pool: Se True, separa o canto Sudoeste como subarea POOL (The Millwash).
-
-    Returns:
-        Tupla ordenada de DistrictSpec cobrindo todo o interior da muralha.
-    """
+    """Define retangulos disjuntos para todos os distritos da cidade."""
     west_rect = Rect(*DISTRICT_WEST_TOP_BOUNDS) if include_pool else Rect(*DISTRICT_WEST_FULL_BOUNDS)
     base = (
         DistrictSpec(DistrictId.CENTER, "central_plaza", Rect(*PLAZA_BOUNDS)),
@@ -101,18 +94,14 @@ def build_district_specs(include_pool: bool) -> tuple[DistrictSpec, ...]:
 
 
 class MacroCityBuilder:
-    """Aplica o template macro autoral de Alderwick (inspirado em Clock Town)."""
+    """Aplica o template macro autoral de Alderwick (Clock Town + Sitte + Alexander)."""
 
     def __init__(self, params: CityParams) -> None:
         """Armazena parametros da cidade para a geracao macro."""
         self._params = params
 
     def build(self) -> tuple[CityGrid, tuple[DistrictSpec, ...]]:
-        """Constroi muralha fechada, 4 portoes, avenidas, praca, torre e pool opcional.
-
-        Returns:
-            Par (grid_macro, specs_dos_distritos).
-        """
+        """Constroi muralha, 4 portoes, avenidas, praca emoldurada, torre e Millwash."""
         grid = CityGrid(self._params.width, self._params.height)
         districts = build_district_specs(self._params.include_pool)
         self._build_perimeter_walls_and_ring(grid)
@@ -166,14 +155,24 @@ class MacroCityBuilder:
         grid.public_pois.append(PublicPoi(f"gate_post_{idx}", f"GATE_POST:{idx}", dist, post_xy, 1, ("guard",)))
 
     def _build_central_plaza_and_tower(self, grid: CityGrid) -> None:
-        """Pavimenta a Praca Central e posiciona a Torre do Relogio no miolo."""
+        """Constroi Praca Central como sala ao ar livre (Sitte) em torno da Torre."""
         plaza = Rect(*PLAZA_BOUNDS)
-        grid.fill_ground(plaza, TileId.GROUND_PLAZA, solid=False)
+        grid.fill_ground(plaza, TileId.GROUND_COBBLE, solid=False)
+        grid.fill_ground(Rect(plaza.x + 2, plaza.y + 2, plaza.w - 4, plaza.h - 4), TileId.GROUND_PLAZA, solid=False)
+        self._place_plaza_stairs(grid, plaza)
         tw, th = CLOCK_TOWER_SIZE
-        tx = plaza.x + (plaza.w - tw) // 2
-        ty = plaza.y + (plaza.h - th) // 2 - 1
+        tx, ty = plaza.x + (plaza.w - tw) // 2, plaza.y + (plaza.h - th) // 2 - 1
         self._place_clock_tower(grid, Rect(tx, ty, tw, th))
+        self._place_plaza_gardens(grid, plaza)
         self._place_plaza_landmarks(grid, plaza)
+
+    def _place_plaza_stairs(self, grid: CityGrid, plaza: Rect) -> None:
+        """Marca degraus de pedra nos 4 acessos cardeais do patio nobre da praca."""
+        ax, ay, aw = AVENUE_X_START, AVENUE_Y_START, AVENUE_WIDTH_TILES
+        for rect in (Rect(ax, plaza.y + 1, aw, 1), Rect(ax, plaza.y2 - 2, aw, 1)):
+            grid.fill_ground(rect, TileId.GROUND_STAIRS, solid=False)
+        for rect in (Rect(plaza.x + 1, ay, 1, aw), Rect(plaza.x2 - 2, ay, 1, aw)):
+            grid.fill_ground(rect, TileId.GROUND_SIDEWALK, solid=False)
 
     def _place_clock_tower(self, grid: CityGrid, rect: Rect) -> None:
         """Constroi o monumento da Torre do Relogio com relogio frontal e porta sul."""
@@ -188,8 +187,7 @@ class MacroCityBuilder:
 
     def _register_clock_tower_door(self, grid: CityGrid, rect: Rect, cx: int) -> None:
         """Insere porta dupla da Torre do Relogio virada para a praca sul."""
-        door_xy = (cx, rect.y2 - 1)
-        out_xy = (cx, rect.y2)
+        door_xy, out_xy = (cx, rect.y2 - 1), (cx, rect.y2)
         grid.structure[door_xy[1]][door_xy[0]] = int(TileId.DOOR_DOUBLE)
         spec = BuildingSpec(
             "bldg_clock_tower", BuildingKind.CLOCK_TOWER, DistrictId.CENTER,
@@ -198,29 +196,66 @@ class MacroCityBuilder:
         grid.buildings.append(spec)
         grid.triggers.append(TriggerSpec("door_clock_tower", "DOOR", out_xy, "int_clock_tower"))
 
+    def _place_plaza_gardens(self, grid: CityGrid, plaza: Rect) -> None:
+        """Cria 4 canteiros arborizados nos cantos da praca (enclosure de Alexander #106)."""
+        beds = (
+            (Rect(plaza.x + 2, plaza.y + 2, 7, 5), (0, 0), (3, 1), (5, 3)),
+            (Rect(plaza.x2 - 9, plaza.y + 2, 7, 5), (5, 0), (3, 1), (1, 3)),
+            (Rect(plaza.x + 2, plaza.y2 - 7, 7, 5), (0, 3), (3, 3), (5, 1)),
+            (Rect(plaza.x2 - 9, plaza.y2 - 7, 7, 5), (5, 3), (3, 3), (1, 1)),
+        )
+        for idx, (bed, t1, t2, b_off) in enumerate(beds):
+            self._build_corner_planter(grid, bed, t1, t2, b_off, idx)
+
+    def _build_corner_planter(
+        self,
+        grid: CityGrid,
+        bed: Rect,
+        t1: tuple[int, int],
+        t2: tuple[int, int],
+        bench_off: tuple[int, int],
+        idx: int,
+    ) -> None:
+        """Preenche um canteiro de esquina com grama, par de arvores, banco e pedras de passo."""
+        grid.fill_ground(bed, TileId.GROUND_GRASS, solid=False)
+        for ox, oy in (t1, t2):
+            grid.set_prop(bed.x + ox, bed.y + oy, TileId.PROP_TREE, solid=True, occlude=True)
+        bx, by = bed.x + bench_off[0], bed.y + bench_off[1]
+        grid.ground[by][bx] = int(TileId.GROUND_STEP_STONES)
+        grid.set_prop(bx, by, TileId.PROP_BENCH, solid=False, occlude=False)
+        grid.public_pois.append(PublicPoi(f"plaza_bench_{idx}", "BENCH", DistrictId.CENTER, (bx, by), 2, ("public", "rest")))
+
     def _place_plaza_landmarks(self, grid: CityGrid, plaza: Rect) -> None:
-        """Adiciona fontes, bancos e pontos de encontro na Praca Central sem bloquear vias."""
+        """Adiciona alcoves das fontes, bolsao festivo sul e pontos de encontro da praca."""
         fountains = ((plaza.x + 6, plaza.y + 13), (plaza.x2 - 7, plaza.y + 13))
         for idx, (fx, fy) in enumerate(fountains):
             grid.set_prop(fx, fy, TileId.PROP_FOUNTAIN, solid=True, occlude=False)
+            grid.set_prop(fx, fy - 2, TileId.PROP_BENCH, solid=False, occlude=False)
+            grid.set_prop(fx, fy + 2, TileId.PROP_BENCH, solid=False, occlude=False)
             grid.public_pois.append(PublicPoi(f"plaza_fountain_{idx}", "FOUNTAIN", DistrictId.CENTER, (fx, fy + 1), 2, ("public", "water")))
-        spots = ((plaza.x + 12, plaza.y + 22), (plaza.x2 - 13, plaza.y + 22), (plaza.x + 12, plaza.y + 5), (plaza.x2 - 13, plaza.y + 5))
+        spots = ((plaza.x + 12, plaza.y + 21), (plaza.x2 - 13, plaza.y + 21), (plaza.x + 12, plaza.y + 6), (plaza.x2 - 13, plaza.y + 6))
         for idx, xy in enumerate(spots):
             grid.public_pois.append(PublicPoi(f"plaza_spot_{idx}", "PLAZA", DistrictId.CENTER, xy, 4, ("public", "social")))
-        self._place_plaza_benches(grid, plaza)
+        self._place_plaza_edge_stalls(grid, plaza)
 
-    def _place_plaza_benches(self, grid: CityGrid, plaza: Rect) -> None:
-        """Coloca bancos e arvores ornamentais simetricos na Praca Central."""
-        benches = ((plaza.x + 6, plaza.y + 6), (plaza.x2 - 7, plaza.y + 6), (plaza.x + 6, plaza.y2 - 6), (plaza.x2 - 7, plaza.y2 - 6))
-        for idx, (bx, by) in enumerate(benches):
-            grid.set_prop(bx, by, TileId.PROP_BENCH, solid=False, occlude=False)
-            grid.public_pois.append(PublicPoi(f"plaza_bench_{idx}", "BENCH", DistrictId.CENTER, (bx, by), 2, ("public", "rest")))
-        for tx, ty in ((plaza.x + 3, plaza.y + 3), (plaza.x2 - 4, plaza.y + 3), (plaza.x + 3, plaza.y2 - 4), (plaza.x2 - 4, plaza.y2 - 4)):
-            grid.set_prop(tx, ty, TileId.PROP_TREE, solid=True, occlude=True)
+    def _place_plaza_edge_stalls(self, grid: CityGrid, plaza: Rect) -> None:
+        """Posiciona barracas festivas nas bordas sul e alamedas norte da praca (Alexander #124)."""
+        edge_props = (
+            (plaza.x + 11, plaza.y2 - 4, TileId.PROP_STALL, True, False), (plaza.x + 12, plaza.y2 - 4, TileId.PROP_CRATE, True, False),
+            (plaza.x2 - 12, plaza.y2 - 4, TileId.PROP_STALL, True, False), (plaza.x2 - 13, plaza.y2 - 4, TileId.PROP_HANDCART, True, False),
+            (plaza.x2 - 15, plaza.y2 - 5, TileId.PROP_SIGN, False, False), (plaza.x + 11, plaza.y + 4, TileId.PROP_TREE, True, True),
+            (plaza.x2 - 12, plaza.y + 4, TileId.PROP_TREE, True, True), (plaza.x + 12, plaza.y + 5, TileId.PROP_BENCH, False, False),
+            (plaza.x2 - 13, plaza.y + 5, TileId.PROP_BENCH, False, False),
+        )
+        for px, py, tile, solid, occ in edge_props:
+            if grid.is_free_for_prop(px, py):
+                grid.set_prop(px, py, tile, solid=solid, occlude=occ)
 
     def _build_south_hub_and_collectors(self, grid: CityGrid) -> None:
-        """Constroi o Hub Sul aberto e as ruas coletoras de 3 tiles entre distritos."""
-        grid.fill_ground(Rect(44, 78, 40, 18), TileId.GROUND_PLAZA, solid=False)
+        """Constroi o Hub Sul emoldurado (Welcome Arch de Totten) e ruas coletoras."""
+        grid.fill_ground(Rect(50, 78, 28, 18), TileId.GROUND_PLAZA, solid=False)
+        for bed in (Rect(44, 78, 6, 17), Rect(78, 78, 6, 17)):
+            grid.fill_ground(bed, TileId.GROUND_GRASS, solid=False)
         collectors = (
             Rect(41, 2, 3, grid.height - 4), Rect(84, 2, 3, grid.height - 4),
             Rect(44, 47, 40, 3), Rect(2, 99, 42, 3), Rect(41, 108, 20, 5),
@@ -230,22 +265,40 @@ class MacroCityBuilder:
         self._add_south_hub_pois(grid)
 
     def _add_south_hub_pois(self, grid: CityGrid) -> None:
-        """Adiciona ponto de encontro central e placa informativa no Hub Sul."""
+        """Emoldura o Hub Sul com bosques laterais, placa de boas-vindas e bancos."""
         sx, sy = SPAWN_TILE
-        grid.set_prop(sx - 6, sy - 2, TileId.PROP_SIGN, solid=False)
-        grid.set_prop(sx + 6, sy - 2, TileId.PROP_BENCH, solid=False)
+        for tx, ty in ((45, 80), (47, 81), (45, 91), (81, 80), (79, 81), (81, 91)):
+            grid.set_prop(tx, ty, TileId.PROP_TREE, solid=True, occlude=True)
+        grid.set_prop(sx - 6, sy - 3, TileId.PROP_SIGN, solid=False)
+        grid.set_prop(sx + 6, sy - 3, TileId.PROP_BENCH, solid=False)
+        grid.set_prop(sx - 6, sy + 3, TileId.PROP_BENCH, solid=False)
         grid.public_pois.append(PublicPoi("south_hub_meet", "MEETING_SPOT", DistrictId.SOUTH, (sx - 4, sy), 4, ("public", "hub")))
-        grid.public_pois.append(PublicPoi("south_hub_bench", "BENCH", DistrictId.SOUTH, (sx + 6, sy - 2), 2, ("public", "rest")))
+        grid.public_pois.append(PublicPoi("south_hub_bench", "BENCH", DistrictId.SOUTH, (sx + 6, sy - 3), 2, ("public", "rest")))
 
     def _build_millwash_pool(self, grid: CityGrid) -> None:
-        """Cria a subarea tranquila The Millwash (lago, cais, ponte de madeira e lavanderia)."""
+        """Cria bacia organica escalonada The Millwash com cais, ponte, degraus e bosques."""
         grid.fill_ground(Rect(5, 102, 36, 21), TileId.GROUND_SIDEWALK, solid=False)
-        grid.fill_ground(Rect(11, 107, 24, 11), TileId.GROUND_WATER, solid=True)
-        grid.fill_ground(Rect(21, 107, 4, 11), TileId.GROUND_BRIDGE, solid=False)
-        grid.set_prop(14, 106, TileId.PROP_LAUNDRY_DOCK, solid=False)
-        grid.set_prop(30, 106, TileId.PROP_BENCH, solid=False)
-        grid.set_prop(7, 104, TileId.PROP_TREE, solid=True, occlude=True)
-        grid.set_prop(37, 119, TileId.PROP_TREE, solid=True, occlude=True)
-        grid.public_pois.append(PublicPoi("pool_laundry", "POOL_SPOT", DistrictId.POOL, (14, 106), 2, ("public", "laundry")))
+        for bank in (Rect(5, 103, 5, 19), Rect(36, 103, 5, 19)):
+            grid.fill_ground(bank, TileId.GROUND_GRASS, solid=False)
+        for water_rect in (Rect(11, 108, 24, 9), Rect(14, 106, 18, 2), Rect(15, 117, 16, 2)):
+            grid.fill_ground(water_rect, TileId.GROUND_WATER, solid=True)
+        grid.fill_ground(Rect(21, 106, 4, 13), TileId.GROUND_BRIDGE, solid=False)
+        self._decorate_millwash_banks(grid)
+
+    def _decorate_millwash_banks(self, grid: CityGrid) -> None:
+        """Adiciona doca de lavanderia, abrigo de lenha, degraus, bancos e arvores na orla."""
+        grid.ground[105][13] = int(TileId.GROUND_STAIRS)
+        grid.set_prop(13, 106, TileId.PROP_LAUNDRY_DOCK, solid=False)
+        for px, py, tile in ((11, 105, TileId.PROP_WOOD_SHED), (12, 105, TileId.PROP_CRATE)):
+            grid.set_prop(px, py, tile, solid=True)
+        for bx, by in ((32, 105), (16, 120), (29, 120)):
+            grid.set_prop(bx, by, TileId.PROP_BENCH, solid=False)
+        for tx, ty in ((6, 104), (8, 106), (6, 118), (38, 104), (37, 116), (39, 119)):
+            grid.set_prop(tx, ty, TileId.PROP_TREE, solid=True, occlude=True)
+        self._register_millwash_pois(grid)
+
+    def _register_millwash_pois(self, grid: CityGrid) -> None:
+        """Registra pontos de interesse publicos da bacia The Millwash."""
+        grid.public_pois.append(PublicPoi("pool_laundry", "POOL_SPOT", DistrictId.POOL, (13, 106), 2, ("public", "laundry")))
         grid.public_pois.append(PublicPoi("pool_bridge", "POOL_SPOT", DistrictId.POOL, (22, 112), 2, ("public", "water")))
-        grid.public_pois.append(PublicPoi("pool_bench", "BENCH", DistrictId.POOL, (30, 106), 2, ("public", "rest")))
+        grid.public_pois.append(PublicPoi("pool_bench", "BENCH", DistrictId.POOL, (32, 105), 2, ("public", "rest")))
