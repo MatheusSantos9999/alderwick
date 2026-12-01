@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
+from tests.unit_support import approx, make_load_tests
+
 
 from config.display import QualityPreset
 from config.performance import FIXED_TIMESTEP_S, MAX_FRAME_DT_S, QUALITY_PROFILES
@@ -69,7 +70,7 @@ def test_game_loop_clamps_windows_modal_drag_spike() -> None:
     max_expected_steps = int((0.016 + MAX_FRAME_DT_S + 0.016) / FIXED_TIMESTEP_S) + 1
     assert len(callbacks.fixed_calls) <= max_expected_steps
     assert loop.metrics.discarded_spikes == 1
-    assert loop.metrics.average_frame_ms() == pytest.approx(16.0, abs=0.1)
+    assert loop.metrics.average_frame_ms() == approx(16.0, abs=0.1)
 
 
 def test_frame_metrics_empty_and_p95() -> None:
@@ -80,8 +81,8 @@ def test_frame_metrics_empty_and_p95() -> None:
 
     for ms in (10.0, 12.0, 14.0, 16.0, 20.0):
         metrics.record(ms / 1000.0)
-    assert metrics.average_frame_ms() == pytest.approx(14.4)
-    assert metrics.p95_frame_ms() == pytest.approx(20.0)
+    assert metrics.average_frame_ms() == approx(14.4)
+    assert metrics.p95_frame_ms() == approx(20.0)
 
 
 def test_event_bus_subscribe_publish_and_unsubscribe() -> None:
@@ -105,3 +106,6 @@ def test_quality_profiles_respect_igpu_sim_constraints() -> None:
     assert sim.light_scale_pct == 50
     assert sim.max_lights == 4
     assert QUALITY_PROFILES[QualityPreset.HIGH].max_lights == 8
+
+
+load_tests = make_load_tests(globals())

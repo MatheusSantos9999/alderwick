@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from tests.unit_support import approx, make_load_tests, parametrize
+
 import pathlib
 
-import pytest
 
 from config.display import (
     CONFIRM_TIMEOUT_SECONDS,
@@ -136,7 +137,7 @@ class FakeReloader:
         self.reloads += 1
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("win_w", "win_h", "expected_scale", "exp_w", "exp_h", "bar_x", "bar_y"),
     [
         (1920, 1080, 2.0, 1920, 1080, 0, 0),
@@ -187,11 +188,11 @@ def test_mouse_conversion_respects_black_bars_and_scale() -> None:
     assert calc.to_logical_coords(40.0, 720.0, vp) is None
     assert calc.to_logical_coords(320.0, 40.0, vp) is None
     assert calc.to_logical_coords(2500.0, 720.0, vp) is None
-    assert calc.to_logical_coords(320.0, 180.0, vp) == pytest.approx((0.0, 0.0))
-    assert calc.to_logical_coords(1280.0, 720.0, vp) == pytest.approx(
+    assert calc.to_logical_coords(320.0, 180.0, vp) == approx((0.0, 0.0))
+    assert calc.to_logical_coords(1280.0, 720.0, vp) == approx(
         (LOGICAL_WIDTH / 2.0, LOGICAL_HEIGHT / 2.0)
     )
-    assert calc.to_logical_coords(320.0 + 1919.0, 180.0 + 1079.0, vp) == pytest.approx(
+    assert calc.to_logical_coords(320.0 + 1919.0, 180.0 + 1079.0, vp) == approx(
         (LOGICAL_WIDTH - 0.5, LOGICAL_HEIGHT - 0.5)
     )
 
@@ -247,7 +248,7 @@ def test_display_manager_confirmation_auto_reverts_after_10_seconds(
     assert mgr.confirmation.active is True
     assert mgr.settings == candidate
     assert mgr.update_confirmation(CONFIRM_TIMEOUT_SECONDS - 1.0) is False
-    assert mgr.confirmation.remaining_seconds == pytest.approx(1.0)
+    assert mgr.confirmation.remaining_seconds == approx(1.0)
 
     # Expirar 10 s -> reverte automaticamente para original
     assert mgr.update_confirmation(1.5) is True
@@ -416,3 +417,6 @@ def test_display_manager_tracks_failed_vsync_and_non_persistent_apply(tmp_path: 
     assert mgr.settings.quality is QualityPreset.IGPU_SIM
     assert store.load().quality is QualityPreset.HIGH
     assert store.load().vsync is True
+
+
+load_tests = make_load_tests(globals())

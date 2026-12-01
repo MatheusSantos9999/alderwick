@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from tests.unit_support import make_load_tests
+
 import pathlib
 
 import pygame
@@ -141,3 +143,5 @@ def test_player_to_door_and_building_scale_proportions() -> None:
         min_h = 5 if b.kind == BuildingKind.GUARDHOUSE else 6
         assert b.bounds.h >= min_h, f"Edificio {b.building_id} ({b.kind}) baixo demais: {b.bounds.h} tiles"
 
+
+load_tests = make_load_tests(globals())

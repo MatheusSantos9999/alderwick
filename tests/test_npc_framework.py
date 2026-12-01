@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from tests.unit_support import make_load_tests
+
 import pathlib
 
 from config.city import CITY_SEED
@@ -186,3 +188,6 @@ def test_npc_reevaluates_mid_phase_time_window_flags_and_24h_day_jump_without_ho
     assert rep_24h.day_changed is True and rep_24h.phase_changed is False and rep_24h.minute_changed is False
     mgr.on_clock_event(clock, rep_24h)
     assert mgr.states["timed_worker"].activity_id == "DAY1_CEREMONY"
+
+
+load_tests = make_load_tests(globals())

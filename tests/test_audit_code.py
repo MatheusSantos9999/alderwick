@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from tests.unit_support import make_load_tests
+
 import pathlib
 
 from tools.audit_code import run_audit
@@ -76,3 +78,6 @@ def test_audit_detects_direct_circular_import(tmp_path: pathlib.Path) -> None:
 
     violations, _, _ = run_audit(tmp_path)
     assert any(v.category == "circular_import" for v in violations)
+
+
+load_tests = make_load_tests(globals())

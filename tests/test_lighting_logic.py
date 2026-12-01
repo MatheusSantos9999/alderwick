@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from tests.unit_support import approx, make_load_tests
+
 import pathlib
 
-import pytest
 
 from config.display import LOGICAL_HEIGHT, LOGICAL_WIDTH, QualityPreset
 from config.lighting import LIGHT_MOVE_EPSILON_PX
@@ -95,7 +96,7 @@ def test_explorer_placeholder_collision_and_sliding() -> None:
 
     # Tenta mover diagonalmente para dentro da parede (direita + baixo): X trava, Y desliza
     explorer.move(1.0, 1.0, 0.1, (wall,))
-    assert explorer.x == pytest.approx(92.0)
+    assert explorer.x == approx(92.0)
     assert explorer.y > 110.0
 
 
@@ -142,7 +143,7 @@ def test_day_night_phase_filtering_registry_ambient_and_cache_pruning() -> None:
     assert len(culler._cache) == 1
 
     amb = AmbientProfile(rgb=(1.0, 0.9, 0.8), emissive_gain=0.2, intensity=0.5)
-    assert amb.effective_rgb == pytest.approx((0.5, 0.45, 0.4))
+    assert amb.effective_rgb == approx((0.5, 0.45, 0.4))
     provider = NullShadowProvider()
     assert provider.shadows_enabled() is False
     provider.sync_occluders((), 1)
@@ -161,3 +162,6 @@ def test_open_world_occluder_rasterization_supports_8192_and_sliding_origin() ->
     win_grid = rasterize_occluders(256, 256, (far_wall,), origin=(4000.0, 4000.0), world_size=(256.0, 256.0))
     assert int(win_grid[96, 96]) == OCCLUDER_SOLID_VALUE
     assert int(win_grid[10, 10]) == 0
+
+
+load_tests = make_load_tests(globals())

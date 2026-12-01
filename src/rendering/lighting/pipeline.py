@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import Sequence
 
 import moderngl
-import numpy as np
 
 from config.display import LOGICAL_HEIGHT, LOGICAL_WIDTH, QualityPreset
 from config.lighting import (
@@ -25,6 +24,7 @@ from config.performance import (
 )
 from config.world import TILE_SIZE
 from src.assets.shader_loader import ShaderLoader
+from src.core.byte_grid import ByteGrid, float32_bytes
 from src.domain.explorer import LightingSandboxScene
 from src.domain.lighting_model import ActiveLightSlot, AmbientProfile, CameraRect
 from src.rendering.display.viewport import ViewportRect
@@ -113,7 +113,7 @@ class LightingPipeline:
 
     def sync_occluder_grid(
         self,
-        grid: np.ndarray,
+        grid: ByteGrid,
         origin: tuple[float, float],
         world_size: tuple[float, float],
         version: int,
@@ -247,7 +247,7 @@ class LightingPipeline:
 
     def _init_gpu_objects(self) -> None:
         """Compila programas GLSL 3.30, cria VAOs e aloca FBOs do pipeline."""
-        self._quad_vbo = self._ctx.buffer(np.array(QUAD_VERTICES, dtype="f4").tobytes())
+        self._quad_vbo = self._ctx.buffer(float32_bytes(QUAD_VERTICES))
         self._compile_programs()
         self._create_vaos()
         self._create_render_targets()

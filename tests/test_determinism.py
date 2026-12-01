@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from tests.unit_support import assert_raises, make_load_tests
+
 import os
 import subprocess
 import sys
 
-import pytest
 
 from config.city import CITY_SEED, NS_DISTRICT_NORTH, NS_DISTRICT_SOUTH
 from src.core.canonical_json import canonical_bytes, canonical_dumps, sha256_canonical
@@ -52,7 +53,7 @@ def test_canonical_json_rejects_floats_and_normalizes_key_order() -> None:
     assert canonical_bytes(d1) == canonical_bytes(d2)
     assert sha256_canonical(d1) == sha256_canonical(d2)
 
-    with pytest.raises(TypeError):
+    with assert_raises(TypeError):
         canonical_dumps({"bad_float": 1.5})
 
 
@@ -79,3 +80,6 @@ def test_hash_is_identical_across_subprocesses_with_different_pythonhashseed() -
         hashes.append(proc.stdout.strip())
     assert len(hashes[0]) == 64
     assert hashes[0] == hashes[1]
+
+
+load_tests = make_load_tests(globals())

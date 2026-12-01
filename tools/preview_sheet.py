@@ -1,4 +1,4 @@
-"""Gerador de folhas de inspecao NEAREST com grade, coordenadas e amostras de cor."""
+"""Gerador de folhas de inspecao NEAREST com grade e amostras via pygame-ce."""
 
 from __future__ import annotations
 
@@ -10,12 +10,12 @@ ROOT_DIR: pathlib.Path = pathlib.Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-import numpy as np
-from PIL import Image, ImageDraw
+import pygame
 
 from config.palettes import RgbColor
 from config.world import TILE_SIZE
 from tools.asset_ops import ALPHA_OPAQUE, load_rgba, unique_opaque_colors
+from tools.rgba_image import RgbaImage
 
 DEFAULT_PREVIEW_SCALE: int = 2
 CHECKER_SIZE_PX: int = 8
@@ -32,7 +32,7 @@ MAX_SWATCHES: int = 20
 
 
 class SheetPreviewBuilder:
-    """Constroi imagem de revisao visual NEAREST com grade, indices e amostras de cor."""
+    """Constroi imagem de revisao visual NEAREST via pygame-ce sem Pillow nem NumPy."""
 
     def __init__(
         self,
@@ -42,166 +42,99 @@ class SheetPreviewBuilder:
         show_baseline: bool = False,
         baseline_margin: int = 0,
     ) -> None:
-        """Configura escala de inspecao, tamanho da celula e guia de baseline.
-
-        Args:
-            cell_w: Largura nativa da celula em pixels (padrao 32).
-            cell_h: Altura nativa da celula em pixels (padrao 32).
-            scale: Fator inteiro de ampliacao NEAREST (padrao 3x para 32x32).
-            show_baseline: Se True, desenha linha ciano de baseline em cada celula.
-            baseline_margin: Margem inferior da baseline em pixels nativos.
-        """
-        self._cell_w = cell_w
-        self._cell_h = cell_h
+        """Configura escala de inspecao, tamanho da celula e guia de baseline."""
+        self._cell_w, self._cell_h = cell_w, cell_h
         self._scale = max(1, scale)
-        self._show_baseline = show_baseline
-        self._baseline_margin = baseline_margin
+        self._show_baseline, self._baseline_margin = show_baseline, baseline_margin
+        pygame.font.init()
+        self._font = pygame.font.SysFont("consolas", 11)
 
-    def build_preview(self, rgba: np.ndarray) -> Image.Image:
-        """Gera imagem PIL RGBA pronta para salvar e revisar pixel a pixel.
-
-        Args:
-            rgba: Array RGBA uint8 da folha nativa processada.
-
-        Returns:
-            PIL.Image em modo RGBA com xadrez, grade, rotulos e barra resumo.
-        """
-        h, w = rgba.shape[:2]
-        scaled_w, scaled_h = w * self._scale, h * self._scale
+    def build_preview(self, rgba: RgbaImage) -> pygame.Surface:
+        """Gera Surface RGBA pronta para salvar via pygame.image.save."""
+        scaled_w, scaled_h = rgba.width * self._scale, rgba.height * self._scale
         canvas = self._make_checkerboard(scaled_w, scaled_h)
-        sprite_img = Image.fromarray(rgba, mode="RGBA").resize((scaled_w, scaled_h), Image.Resampling.NEAREST)
-        canvas.alpha_composite(sprite_img)
-        self._draw_grid_and_labels(canvas, w // self._cell_w, h // self._cell_h)
-        alpha_ok = not bool(np.any((rgba[..., 3] != 0) & (rgba[..., 3] != ALPHA_OPAQUE)))
+        sprite_surf = pygame.transform.scale(rgba.to_surface(), (scaled_w, scaled_h))
+        canvas.blit(sprite_surf, (0, 0))
+        self._draw_grid_and_labels(canvas, rgba.width // self._cell_w, rgba.height // self._cell_h)
+        alpha_ok = all(rgba.data[i] in (0, ALPHA_OPAQUE) for i in range(3, len(rgba.data), 4))
         return self._append_palette_strip(canvas, unique_opaque_colors(rgba), alpha_ok)
 
-    def _make_checkerboard(self, width: int, height: int) -> Image.Image:
-        """Cria fundo xadrez opaco para evidenciar pixels transparentes.
+    def _make_checkerboard(self, width: int, height: int) -> pygame.Surface:
+        """Cria fundo xadrez opaco para evidenciar pixels transparentes."""
+        surf = pygame.Surface((width, height), pygame.SRCALPHA)
+        for y in range(0, height, CHECKER_SIZE_PX):
+            for x in range(0, width, CHECKER_SIZE_PX):
+                col = CHECKER_A_RGB if ((x // CHECKER_SIZE_PX) + (y // CHECKER_SIZE_PX)) % 2 == 0 else CHECKER_B_RGB
+                pygame.draw.rect(surf, (*col, 255), (x, y, CHECKER_SIZE_PX, CHECKER_SIZE_PX))
+        return surf
 
-        Args:
-            width: Largura em pixels da area ampliada.
-            height: Altura em pixels da area ampliada.
-
-        Returns:
-            PIL.Image RGBA com padrao xadrez.
-        """
-        ys = np.arange(height)[:, None] // CHECKER_SIZE_PX
-        xs = np.arange(width)[None, :] // CHECKER_SIZE_PX
-        parity = ((ys + xs) & 1) == 0
-        arr = np.empty((height, width, 4), dtype=np.uint8)
-        arr[parity] = (*CHECKER_A_RGB, 255)
-        arr[~parity] = (*CHECKER_B_RGB, 255)
-        return Image.fromarray(arr, mode="RGBA")
-
-    def _draw_grid_and_labels(self, canvas: Image.Image, cols: int, rows: int) -> None:
-        """Desenha linhas da grade, rotulos (r,c) e guia opcional de baseline.
-
-        Args:
-            canvas: Imagem RGBA ampliada mutavel.
-            cols: Quantidade de colunas.
-            rows: Quantidade de linhas.
-        """
-        overlay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
-        draw = ImageDraw.Draw(overlay)
+    def _draw_grid_and_labels(self, canvas: pygame.Surface, cols: int, rows: int) -> None:
+        """Desenha linhas da grade, rotulos (r,c) e guia opcional de baseline."""
+        overlay = pygame.Surface(canvas.get_size(), pygame.SRCALPHA)
         cw, ch = self._cell_w * self._scale, self._cell_h * self._scale
         for r in range(rows):
             for c in range(cols):
-                self._draw_cell_guides(draw, c * cw, r * ch, cw, ch, r, c)
-        canvas.alpha_composite(overlay)
+                self._draw_cell_guides(overlay, c * cw, r * ch, cw, ch, r, c)
+        canvas.blit(overlay, (0, 0))
 
-    def _draw_cell_guides(
-        self,
-        draw: ImageDraw.ImageDraw,
-        x0: int,
-        y0: int,
-        cw: int,
-        ch: int,
-        row: int,
-        col: int,
-    ) -> None:
+    def _draw_cell_guides(self, overlay: pygame.Surface, x0: int, y0: int, cw: int, ch: int, row: int, col: int) -> None:
         """Desenha contorno, etiqueta (row,col) e linha de baseline de uma celula."""
-        draw.rectangle((x0, y0, x0 + cw - 1, y0 + ch - 1), outline=GRID_LINE_RGBA, width=1)
+        pygame.draw.rect(overlay, GRID_LINE_RGBA, (x0, y0, cw, ch), 1)
         if self._show_baseline:
             by = y0 + ch - (self._baseline_margin * self._scale) - 1
-            draw.line((x0 + 1, by, x0 + cw - 2, by), fill=BASELINE_RGBA, width=1)
-        tag = f"{row},{col}"
-        draw.rectangle((x0 + 1, y0 + 1, x0 + 6 + len(tag) * 6, y0 + 13), fill=LABEL_BG_RGBA)
-        draw.text((x0 + 3, y0 + 2), tag, fill=(*LABEL_TEXT_RGB, 255))
+            pygame.draw.line(overlay, BASELINE_RGBA, (x0 + 1, by), (x0 + cw - 2, by), 1)
+        tag = self._font.render(f"{row},{col}", True, LABEL_TEXT_RGB)
+        pygame.draw.rect(overlay, LABEL_BG_RGBA, (x0 + 1, y0 + 1, tag.get_width() + 4, tag.get_height() + 2))
+        overlay.blit(tag, (x0 + 3, y0 + 2))
 
-    def _append_palette_strip(
-        self,
-        top_img: Image.Image,
-        colors: tuple[RgbColor, ...],
-        alpha_ok: bool,
-    ) -> Image.Image:
-        """Adiciona rodape com total de cores 32-bit, status do alfa e amostras.
-
-        Args:
-            top_img: Folha ampliada com grade.
-            colors: Cores opacas unicas encontradas na folha.
-            alpha_ok: True se todos os pixels possuem alfa 0 ou 255.
-
-        Returns:
-            Imagem final combinada.
-        """
-        total_w = max(top_img.width, 380)
-        out = Image.new("RGBA", (total_w, top_img.height + STRIP_HEIGHT_PX), (*STRIP_BG_RGB, 255))
-        out.paste(top_img, (0, 0))
-        self._draw_palette_strip(ImageDraw.Draw(out), top_img.height, colors, alpha_ok)
+    def _append_palette_strip(self, top_img: pygame.Surface, colors: tuple[RgbColor, ...], alpha_ok: bool) -> pygame.Surface:
+        """Adiciona rodape com total de cores 32-bit, status do alfa e amostras."""
+        total_w = max(top_img.get_width(), 380)
+        out = pygame.Surface((total_w, top_img.get_height() + STRIP_HEIGHT_PX), pygame.SRCALPHA)
+        out.fill((*STRIP_BG_RGB, 255))
+        out.blit(top_img, (0, 0))
+        self._draw_palette_strip(out, top_img.get_height(), colors, alpha_ok)
         return out
 
-    def _draw_palette_strip(
-        self,
-        draw: ImageDraw.ImageDraw,
-        y_top: int,
-        colors: tuple[RgbColor, ...],
-        alpha_ok: bool,
-    ) -> None:
+    def _draw_palette_strip(self, surf: pygame.Surface, y_top: int, colors: tuple[RgbColor, ...], alpha_ok: bool) -> None:
         """Desenha texto resumo e amostras representativas da gama de cores."""
         status = "Alfa OK" if alpha_ok else "ALFA INVALIDO"
         summary = f"Cores: {len(colors)} (32-bit) | {status} | {self._cell_w}x{self._cell_h} @ {self._scale}x"
-        draw.text((8, y_top + 4), summary, fill=(*LABEL_TEXT_RGB, 255))
+        surf.blit(self._font.render(summary, True, LABEL_TEXT_RGB), (8, y_top + 4))
         for idx, rgb in enumerate(self._sample_swatches(colors)):
             sx = 8 + idx * (SWATCH_SIZE_PX + 3)
-            draw.rectangle((sx, y_top + 21, sx + SWATCH_SIZE_PX, y_top + 21 + SWATCH_SIZE_PX), fill=(*rgb, 255), outline=(220, 220, 220, 255))
+            pygame.draw.rect(surf, (*rgb, 255), (sx, y_top + 21, SWATCH_SIZE_PX, SWATCH_SIZE_PX))
+            pygame.draw.rect(surf, (220, 220, 220, 255), (sx, y_top + 21, SWATCH_SIZE_PX, SWATCH_SIZE_PX), 1)
 
     def _sample_swatches(self, colors: tuple[RgbColor, ...]) -> tuple[RgbColor, ...]:
         """Seleciona ate MAX_SWATCHES cores distribuidas ao longo da paleta encontrada."""
         if len(colors) <= MAX_SWATCHES:
             return colors
-        indices = np.linspace(0, len(colors) - 1, MAX_SWATCHES, dtype=int)
-        return tuple(colors[int(i)] for i in indices)
+        step = (len(colors) - 1) / float(MAX_SWATCHES - 1)
+        return tuple(colors[int(round(i * step))] for i in range(MAX_SWATCHES))
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Cria parser CLI para gerar folha de inspecao NEAREST.
-
-    Returns:
-        Instancia argparse.ArgumentParser.
-    """
+    """Cria parser CLI para gerar folha de inspecao NEAREST."""
     parser = argparse.ArgumentParser(description="Gera preview ampliado NEAREST com grade para revisao visual.")
-    parser.add_argument("input", type=pathlib.Path, help="PNG nativo processado.")
-    parser.add_argument("output", type=pathlib.Path, help="PNG de preview ampliado de saida.")
-    parser.add_argument("--cell-w", type=int, default=TILE_SIZE, help="Largura da celula nativa (padrao 64).")
-    parser.add_argument("--cell-h", type=int, default=TILE_SIZE, help="Altura da celula nativa (padrao 64).")
-    parser.add_argument("--scale", type=int, default=DEFAULT_PREVIEW_SCALE, help="Escala inteira NEAREST (padrao 2).")
-    parser.add_argument("--show-baseline", action="store_true", help="Exibe linha ciano de baseline dos pes.")
-    parser.add_argument("--baseline-margin", type=int, default=0, help="Margem inferior da baseline em px nativos.")
+    parser.add_argument("input", type=pathlib.Path)
+    parser.add_argument("output", type=pathlib.Path)
+    parser.add_argument("--cell-w", type=int, default=TILE_SIZE)
+    parser.add_argument("--cell-h", type=int, default=TILE_SIZE)
+    parser.add_argument("--scale", type=int, default=DEFAULT_PREVIEW_SCALE)
+    parser.add_argument("--show-baseline", action="store_true")
+    parser.add_argument("--baseline-margin", type=int, default=0)
     return parser
 
 
 def main() -> int:
-    """Executa geracao de preview via CLI salvando PNG sem perdas.
-
-    Returns:
-        Codigo de saida 0.
-    """
+    """Executa geracao de preview via CLI salvando PNG sem perdas."""
     args = build_parser().parse_args()
     builder = SheetPreviewBuilder(args.cell_w, args.cell_h, args.scale, args.show_baseline, args.baseline_margin)
     preview = builder.build_preview(load_rgba(args.input))
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    preview.save(args.output, format="PNG")
-    print(f"[OK] Preview gerado: {args.output} ({preview.width}x{preview.height})")
+    pygame.image.save(preview, str(args.output))
+    print(f"[OK] Preview salvo em {args.output} ({preview.get_width()}x{preview.get_height()})")
     return 0
 
 

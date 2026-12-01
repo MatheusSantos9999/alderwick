@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import numpy as np
-
 from config.city import BuildingKind
 from config.lighting import (
     HEIGHT_BUILDING_MED,
@@ -15,6 +13,7 @@ from config.lighting import (
     HEIGHT_WALL_PERIMETER,
     HEIGHTMAP_SUBTILES,
 )
+from src.core.byte_grid import ByteGrid
 from src.domain.world.manifest import TileId
 from src.domain.world.schema import BuildingSpec, CityMap
 
@@ -39,68 +38,48 @@ LOW_PROP_IDS: frozenset[int] = frozenset({
 })
 
 
-def build_city_heightmap(city: CityMap, sub_tiles: int = HEIGHTMAP_SUBTILES) -> np.ndarray:
-    """Gera matriz uint8 (H*s, W*s) com alturas fisicas para sombras direcionais Sol/Lua.
-
-    Args:
-        city: Mapa deterministico carregado de city_v1.json.
-        sub_tiles: Subdivisoes por tile (padrao 4 -> 512x512 para cidade 128x128).
-
-    Returns:
-        Matriz NumPy uint8 (height, width) com alturas codificadas em 0..255.
-    """
+def build_city_heightmap(city: CityMap, sub_tiles: int = HEIGHTMAP_SUBTILES) -> ByteGrid:
+    """Gera grade uint8 (H*s, W*s) com alturas fisicas para sombras direcionais Sol/Lua."""
     h, w = city.params.height * sub_tiles, city.params.width * sub_tiles
-    grid = np.full((h, w), HEIGHT_GROUND, dtype=np.uint8)
+    grid = ByteGrid(w, h, fill=HEIGHT_GROUND)
     _paint_walls_and_props(grid, city, sub_tiles)
     for bldg in city.buildings:
         _paint_building_height(grid, bldg, sub_tiles)
     return grid
 
 
-def build_city_occluder_grid(city: CityMap, sub_tiles: int = HEIGHTMAP_SUBTILES) -> np.ndarray:
-    """Gera mascara binaria uint8 (0 ou 255) da camada 3/4 de oclusores para o JFA 2D SDF.
-
-    Args:
-        city: Mapa deterministico carregado de city_v1.json.
-        sub_tiles: Subdivisoes por tile (padrao 4 -> 512x512 texels).
-
-    Returns:
-        Matriz NumPy uint8 estritamente binaria (0 ou 255).
-    """
-    base = np.asarray(city.occluders, dtype=np.uint8)
-    binary = np.where(base > 0, 255, 0).astype(np.uint8)
-    return np.repeat(np.repeat(binary, sub_tiles, axis=0), sub_tiles, axis=1)
+def build_city_occluder_grid(city: CityMap, sub_tiles: int = HEIGHTMAP_SUBTILES) -> ByteGrid:
+    """Gera mascara binaria uint8 (0 ou 255) da camada 3/4 de oclusores para JFA 2D SDF."""
+    return ByteGrid.from_binary_rows(city.occluders, scale=sub_tiles, solid=255)
 
 
-def _paint_walls_and_props(grid: np.ndarray, city: CityMap, sub: int) -> None:
+def _paint_walls_and_props(grid: ByteGrid, city: CityMap, sub: int) -> None:
     """Escreve alturas de muralha externa, arvores (copa circular) e props baixos."""
     for ty in range(city.params.height):
         for tx in range(city.params.width):
             if city.structure[ty][tx] == int(TileId.WALL_PERIMETER):
-                grid[ty * sub : (ty + 1) * sub, tx * sub : (tx + 1) * sub] = HEIGHT_WALL_PERIMETER
+                grid.fill_rect(tx * sub, ty * sub, (tx + 1) * sub, (ty + 1) * sub, HEIGHT_WALL_PERIMETER)
             prop = city.props[ty][tx]
             if prop == int(TileId.PROP_TREE):
                 _stamp_tree_height(grid, tx, ty, sub)
             elif prop in LOW_PROP_IDS:
-                grid[ty * sub : (ty + 1) * sub, tx * sub : (tx + 1) * sub] = HEIGHT_PROP_LOW
+                grid.fill_rect(tx * sub, ty * sub, (tx + 1) * sub, (ty + 1) * sub, HEIGHT_PROP_LOW)
 
 
-def _stamp_tree_height(grid: np.ndarray, tx: int, ty: int, sub: int) -> None:
+def _stamp_tree_height(grid: ByteGrid, tx: int, ty: int, sub: int) -> None:
     """Carimba copa de arvore arredondada no heightmap para sombra organica."""
     y0, x0 = ty * sub, tx * sub
-    grid[y0 : y0 + sub, x0 : x0 + sub] = HEIGHT_BUILDING_MED
+    grid.fill_rect(x0, y0, x0 + sub, y0 + sub, HEIGHT_BUILDING_MED)
     if sub >= 4:
         for dy, dx in ((0, 0), (0, sub - 1), (sub - 1, 0), (sub - 1, sub - 1)):
-            grid[y0 + dy, x0 + dx] = HEIGHT_GROUND
+            grid.set(x0 + dx, y0 + dy, HEIGHT_GROUND)
 
 
-def _paint_building_height(grid: np.ndarray, bldg: BuildingSpec, sub: int) -> None:
+def _paint_building_height(grid: ByteGrid, bldg: BuildingSpec, sub: int) -> None:
     """Pinta volume de altura do edificio (Torre do Relogio=255, casas=118..172)."""
     h_val = BUILDING_HEIGHT_BY_KIND.get(bldg.kind, HEIGHT_HOUSE_SMALL)
     r = bldg.bounds
-    y0, y1 = r.y * sub, r.y2 * sub
-    x0, x1 = r.x * sub, r.x2 * sub
-    grid[y0:y1, x0:x1] = h_val
-    # Degrau leve na fileira sul preserva leitura da fachada frontal 3/4 sob o sol
+    y0, y1, x0, x1 = r.y * sub, r.y2 * sub, r.x * sub, r.x2 * sub
+    grid.fill_rect(x0, y0, x1, y1, h_val)
     if y1 - y0 >= sub:
-        grid[y1 - max(1, sub // 2) : y1, x0:x1] = max(HEIGHT_PROP_LOW, (h_val * 3) // 4)
+        grid.fill_rect(x0, y1 - max(1, sub // 2), x1, y1, max(HEIGHT_PROP_LOW, (h_val * 3) // 4))

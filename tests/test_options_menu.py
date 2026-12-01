@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from tests.unit_support import approx, make_load_tests
+
 import pathlib
 
-import pytest
 
 from config.display import (
     CONFIRM_TIMEOUT_SECONDS,
@@ -115,7 +116,7 @@ def test_game_loop_avoids_double_pacing_when_vsync_is_on() -> None:
     loop.set_pacing(fps_limit=30, vsync_enabled=True)
     assert loop.step() is True
     assert len(sleeps) == 1
-    assert sleeps[0] == pytest.approx(1.0 / 30.0 - 0.004, abs=0.005)
+    assert sleeps[0] == approx(1.0 / 30.0 - 0.004, abs=0.005)
 
 
 def test_menu_portuguese_accents_and_zero_overflow_across_resolutions() -> None:
@@ -206,3 +207,6 @@ def test_sandbox_key_d_does_not_toggle_profiler_and_flags_do_not_overwrite_setti
     assert app._display.settings.quality is QualityPreset.IGPU_SIM
     assert app._display.settings.vsync is False
     assert store.load() == orig
+
+
+load_tests = make_load_tests(globals())

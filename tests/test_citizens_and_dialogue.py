@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from tests.unit_support import make_load_tests
+
 import pathlib
 
 import pygame
@@ -176,3 +178,6 @@ def test_gpu_renders_citizens_nameplates_and_dialogue_without_gl_errors() -> Non
     finally:
         backend.destroy()
         pygame.quit()
+
+
+load_tests = make_load_tests(globals())

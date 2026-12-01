@@ -5,7 +5,6 @@ from __future__ import annotations
 import pathlib
 
 import moderngl
-import numpy as np
 import pygame
 
 from config.city import CITY_SEED, GOLDEN_SHA256, BuildingKind
@@ -27,6 +26,7 @@ from src.domain.world.village_gen import generate_village
 from src.domain.world.village_validator import MAIN_SPINE_BLOCK_RECT, VillageValidator, _planned_only_collision
 from src.rendering.city.gl_renderer import ModernGLCityRenderer
 from src.rendering.city.protocol import CityViewState, ViewerDebugFlags
+from tests.unit_support import make_load_tests, unpack_f16_flat
 
 ROOT_DIR: pathlib.Path = pathlib.Path(__file__).resolve().parent.parent
 TEST_VILLAGE_DIR: pathlib.Path = ROOT_DIR / "assets" / "maps" / "village_test"
@@ -105,18 +105,27 @@ def test_hdr_light_buffer_preserves_intensity_above_one_without_rescaling_albedo
         state = CityViewState(px, py, float(PLACEHOLDER_RADIUS_PX), cam_x, cam_y, clk, ambient_at(clk), celestial_at(clk), lights, {}, (), 60.0, True, 0.0, dbg, None)
         renderer._upload_world_surfaces(state)
         renderer._render_lit_to_composite(state)
-        light_arr = np.frombuffer(renderer._light_fbo.read(components=3, dtype="f2"), dtype=np.float16).reshape((LOGICAL_HEIGHT, LOGICAL_WIDTH, 3))
-        comp_arr = np.frombuffer(renderer._composite_fbo.read(components=3), dtype=np.uint8).reshape((LOGICAL_HEIGHT, LOGICAL_WIDTH, 3))
-        alb_arr = pygame.surfarray.array3d(renderer._albedo_surf).transpose(1, 0, 2)[::-1]
+        light_vals = unpack_f16_flat(renderer._light_fbo.read(components=3, dtype="f2"))
+        comp_raw = renderer._composite_fbo.read(components=3)
+        alb_raw = pygame.image.tobytes(renderer._albedo_surf, "RGB", True)
 
         assert ctx.error == "GL_NO_ERROR"
-        assert float(light_arr.max()) > 1.25, f"Buffer de luz nao preservou HDR > 1.0: max={float(light_arr.max()):.3f}"
-        # Onde light > 1.15 e albedo e medio-escuro (30..140), composicao HDR supera o albedo puro (albedo * 1.0)
-        hot_mask = (light_arr[..., 0] > 1.15) & (alb_arr[..., 0] >= 30) & (alb_arr[..., 0] <= 140)
-        assert int(hot_mask.sum()) > 500
-        assert float(comp_arr[..., 0][hot_mask].mean()) > float(alb_arr[..., 0][hot_mask].mean()) + 8.0
+        max_l = max(light_vals)
+        assert max_l > 1.25, f"Buffer de luz nao preservou HDR > 1.0: max={max_l:.3f}"
+        hot_comp, hot_alb = 0, 0
+        hot_count = 0
+        for i in range(0, len(comp_raw), 3):
+            if light_vals[i] > 1.15 and 30 <= alb_raw[i] <= 140:
+                hot_count += 1
+                hot_comp += comp_raw[i]
+                hot_alb += alb_raw[i]
+        assert hot_count > 500
+        assert (hot_comp / hot_count) > (hot_alb / hot_count) + 8.0
         renderer.release()
     finally:
         ctx.release()
         win.destroy()
         pygame.quit()
+
+
+load_tests = make_load_tests(globals())

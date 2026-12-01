@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pathlib
 
-import numpy as np
 import pygame
 
 from config.city import BuildingKind
@@ -26,6 +25,7 @@ from src.domain.world.transition import compute_interior_ambient, compute_interi
 from src.rendering.city.gl_renderer import ModernGLCityRenderer
 from src.rendering.city.protocol import CityViewState, ViewerDebugFlags
 from src.rendering.display import PygameWindowBackend
+from tests.unit_support import make_load_tests
 
 ROOT_DIR: pathlib.Path = pathlib.Path(__file__).resolve().parent.parent
 CITY_PATH: pathlib.Path = ROOT_DIR / "assets" / "maps" / "city_v1.json"
@@ -180,8 +180,8 @@ def test_gpu_renders_interior_with_hdr_jfa_sdf_and_fade_without_gl_errors() -> N
         )
         renderer.render(st_lit)
         assert backend.context.error == "GL_NO_ERROR"
-        lit_arr = np.frombuffer(renderer._composite_fbo.read(components=3), dtype=np.uint8)
-        assert float(lit_arr.mean()) > 15.0
+        lit_raw = renderer._composite_fbo.read(components=3)
+        assert (sum(lit_raw) / len(lit_raw)) > 15.0
 
         # 2. Renderiza interior no pico do fade (fade=1.0 -> tela 100% preta)
         st_black = CityViewState(
@@ -190,8 +190,8 @@ def test_gpu_renders_interior_with_hdr_jfa_sdf_and_fade_without_gl_errors() -> N
         )
         renderer.render(st_black)
         assert backend.context.error == "GL_NO_ERROR"
-        black_arr = np.frombuffer(renderer._composite_fbo.read(components=3), dtype=np.uint8)
-        assert int(black_arr.max()) == 0
+        black_raw = renderer._composite_fbo.read(components=3)
+        assert max(black_raw) == 0
 
         # 3. Retorna ao exterior restaurando SDF da cidade sem erro GL
         st_ext = CityViewState(
@@ -204,3 +204,6 @@ def test_gpu_renders_interior_with_hdr_jfa_sdf_and_fade_without_gl_errors() -> N
     finally:
         backend.destroy()
         pygame.quit()
+
+
+load_tests = make_load_tests(globals())

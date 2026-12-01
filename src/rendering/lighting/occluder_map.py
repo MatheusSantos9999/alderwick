@@ -6,8 +6,8 @@ import math
 from typing import Sequence
 
 import moderngl
-import numpy as np
 
+from src.core.byte_grid import ByteGrid
 from src.domain.lighting_model import OccluderBox
 
 OCCLUDER_SOLID_VALUE: int = 255
@@ -35,27 +35,15 @@ def rasterize_occluders(
     occluders: Sequence[OccluderBox],
     origin: tuple[float, float] = (0.0, 0.0),
     world_size: tuple[float, float] | None = None,
-) -> np.ndarray:
-    """Rasteriza caixas 3/4 em grade NumPy uint8 cobrindo qualquer janela de mundo aberto.
-
-    Args:
-        width: Largura da textura R8 em texels.
-        height: Altura da textura R8 em texels.
-        occluders: Sequencia de pegadas oclusoras em coordenadas de mundo.
-        origin: Origem (ox, oy) da janela de mundo coberta pela textura.
-        world_size: Tamanho (ww, wh) em pixels de mundo (padrao igual a width x height).
-
-    Returns:
-        Matriz NumPy (height, width) uint8 com 255 nos texels bloqueantes.
-    """
-    grid = np.zeros((height, width), dtype=np.uint8)
+) -> ByteGrid:
+    """Rasteriza caixas 3/4 em ByteGrid uint8 cobrindo qualquer janela de mundo aberto."""
+    grid = ByteGrid(width, height, fill=0)
     ww, wh = world_size if world_size is not None else (float(width), float(height))
     sx, sy = width / max(1.0, ww), height / max(1.0, wh)
     for box in occluders:
         x0, x1 = _clamp_span((box.x - origin[0]) * sx, (box.x + box.width - origin[0]) * sx, width)
         y0, y1 = _clamp_span((box.y - origin[1]) * sy, (box.y + box.height - origin[1]) * sy, height)
-        if x1 > x0 and y1 > y0:
-            grid[y0:y1, x0:x1] = OCCLUDER_SOLID_VALUE
+        grid.fill_rect(x0, y0, x1, y1, OCCLUDER_SOLID_VALUE)
     return grid
 
 
@@ -143,30 +131,19 @@ class OccluderMapTexture:
 
     def sync_grid(
         self,
-        grid: np.ndarray,
+        grid: ByteGrid,
         origin: tuple[float, float],
         world_size: tuple[float, float],
         version: int,
     ) -> bool:
-        """Sobe diretamente uma matriz uint8 de oclusores (ex.: cidade 128x128 ou 512x512).
-
-        Args:
-            grid: Matriz 2D uint8 (H, W) com valores >0 nos texels opacos.
-            origin: Origem (ox, oy) no mundo em pixels.
-            world_size: Extensao (ww, wh) no mundo em pixels.
-            version: Versao da geometria de oclusao.
-
-        Returns:
-            True se houve upload novo para a GPU, False se usou cache.
-        """
+        """Sobe diretamente um ByteGrid uint8 de oclusores (ex.: cidade 128x128 ou 512x512)."""
         key = (version, origin, world_size)
         if key == self._cache_key:
             return False
-        h, w = int(grid.shape[0]), int(grid.shape[1])
+        w, h = grid.width, grid.height
         if (w, h) != (self._width, self._height):
             self._resize_texture(w, h)
-        normalized = np.where(grid > 0, OCCLUDER_SOLID_VALUE, 0).astype(np.uint8)
-        self._upload_grid(normalized, origin, world_size, key)
+        self._upload_grid(grid.binarize(OCCLUDER_SOLID_VALUE), origin, world_size, key)
         return True
 
     def reload(self, ctx: moderngl.Context) -> None:
@@ -184,13 +161,13 @@ class OccluderMapTexture:
 
     def _upload_grid(
         self,
-        grid: np.ndarray,
+        grid: ByteGrid,
         origin: tuple[float, float],
         world_size: tuple[float, float],
         key: tuple[int, tuple[float, float], tuple[float, float]],
     ) -> None:
         """Inverte eixo Y (topo=0 -> v_uv=1), persiste em RAM e envia a textura R8."""
-        self._ram_bytes = np.ascontiguousarray(grid[::-1]).tobytes()
+        self._ram_bytes = grid.to_gl_bytes_flipped()
         self._texture.write(self._ram_bytes)
         self._world_origin = origin
         self._world_size = world_size

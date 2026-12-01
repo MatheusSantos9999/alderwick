@@ -1,4 +1,4 @@
-"""Gera a nova vila v3, poi.json e planta de cima em assets/maps/village_test/ (preserva v1)."""
+"""Gera a nova vila v3, poi.json e planta de cima via pygame-ce (sem Pillow)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import pathlib
 import sys
 import time
 
-from PIL import Image, ImageDraw
+import pygame
 
 ROOT_DIR: pathlib.Path = pathlib.Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
@@ -36,15 +36,15 @@ def write_village_test_artifacts(bundle: VillageBundle, out_dir: pathlib.Path) -
 
 def render_topdown_plan(bundle: VillageBundle, dst_path: pathlib.Path) -> None:
     """Desenha planta de cima legivel com contorno irregular, vias, edificacoes e percurso."""
+    pygame.font.init()
     w, h, colors = bundle.city.params.width, bundle.city.params.height, tile_color_lookup()
-    img = Image.new("RGB", (w * PREVIEW_SCALE, h * PREVIEW_SCALE), (32, 46, 30))
-    draw = ImageDraw.Draw(img)
+    surf = pygame.Surface((w * PREVIEW_SCALE, h * PREVIEW_SCALE))
+    surf.fill((32, 46, 30))
     for y in range(h):
         for x in range(w):
-            x0, y0 = x * PREVIEW_SCALE, y * PREVIEW_SCALE
-            draw.rectangle((x0, y0, x0 + PREVIEW_SCALE - 1, y0 + PREVIEW_SCALE - 1), fill=_cell_plan_rgb(bundle, colors, x, y))
-    _draw_plan_route_overlay(draw, bundle)
-    img.save(dst_path)
+            pygame.draw.rect(surf, _cell_plan_rgb(bundle, colors, x, y), (x * PREVIEW_SCALE, y * PREVIEW_SCALE, PREVIEW_SCALE, PREVIEW_SCALE))
+    _draw_plan_route_overlay(surf, bundle)
+    pygame.image.save(surf, str(dst_path))
 
 
 def _cell_plan_rgb(bundle: VillageBundle, colors: dict[int, tuple[int, int, int]], x: int, y: int) -> tuple[int, int, int]:
@@ -59,18 +59,18 @@ def _cell_plan_rgb(bundle: VillageBundle, colors: dict[int, tuple[int, int, int]
     return base if bundle.contour.inside[y][x] else (int(base[0] * 0.72), int(base[1] * 0.78), int(base[2] * 0.72))
 
 
-def _draw_plan_route_overlay(draw: ImageDraw.ImageDraw, bundle: VillageBundle) -> None:
+def _draw_plan_route_overlay(surf: pygame.Surface, bundle: VillageBundle) -> None:
     """Desenha marcadores limpos de spawn, portoes e rotulos de zonas na planta."""
-    s = PREVIEW_SCALE
+    s, font = PREVIEW_SCALE, pygame.font.SysFont("consolas", 12, bold=True)
     sx, sy = bundle.city.spawn
-    draw.ellipse((sx * s - 5, sy * s - 5, sx * s + 9, sy * s + 9), fill=(52, 232, 118), outline=(12, 20, 16))
+    pygame.draw.circle(surf, (52, 232, 118), (sx * s + 2, sy * s + 2), 7)
     labels = (
         (56, 113, "PORTAO SUL"), (56, 89, "RUA COMERCIAL"), (54, 49, "PRACA DO CAMPANARIO"),
         (28, 46, "MERCADO"), (25, 95, "LAVADOURO (ATALHO)"), (80, 48, "TAVERNA / GUILDA"),
         (98, 43, "TEMPLO"), (48, 22, "BAIRRO RESIDENCIAL + PATIOS"),
     )
     for tx, ty, txt in labels:
-        draw.text((tx * s, ty * s), txt, fill=(252, 246, 214))
+        surf.blit(font.render(txt, True, (252, 246, 214)), (tx * s, ty * s))
 
 
 def verify_three_seeds(seeds: tuple[int, ...] = TEST_SEEDS) -> dict[int, str]:
@@ -89,8 +89,8 @@ def verify_three_seeds(seeds: tuple[int, ...] = TEST_SEEDS) -> dict[int, str]:
 def main() -> int:
     """CLI que gera village_test/ sem alterar city_v1.json e verifica 3 seeds."""
     parser = argparse.ArgumentParser(description="Gera vila v3 em pasta de teste preservando city_v1.json.")
-    parser.add_argument("--seed", type=int, default=CITY_SEED, help="Seed principal gravada em village_test/.")
-    parser.add_argument("--out-dir", type=pathlib.Path, default=DEFAULT_TEST_DIR, help="Pasta de teste.")
+    parser.add_argument("--seed", type=int, default=CITY_SEED)
+    parser.add_argument("--out-dir", type=pathlib.Path, default=DEFAULT_TEST_DIR)
     args = parser.parse_args()
     bundle = generate_village(args.seed)
     v_path = write_village_test_artifacts(bundle, args.out_dir)

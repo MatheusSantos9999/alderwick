@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from tests.unit_support import approx, assert_raises, make_load_tests
+
 import os
 import pathlib
 import subprocess
 import sys
 import time
 
-import pytest
 
 from config.city import CITY_SEED, GOLDEN_SHA256, DistrictId
 from src.core.rng import DeterministicRNG
@@ -80,7 +81,7 @@ def test_city_validators_pass_with_and_without_pool_and_force_guard(tmp_path: pa
     assert all(d.district_id != DistrictId.POOL for d in city_no_pool.districts)
 
     city_file = write_city_artifacts(city_pool, tmp_path, force=False)
-    with pytest.raises(FileExistsError):
+    with assert_raises(FileExistsError):
         write_city_artifacts(city_pool, tmp_path, force=False)
     loaded = load_city(city_file, tmp_path / "poi.json")
     assert loaded.content_sha256 == city_pool.content_sha256
@@ -93,7 +94,7 @@ def test_versioned_city_json_and_explorer_collision_and_camera() -> None:
     explorer = CityExplorer(city)
     start_x, start_y = explorer.x, explorer.y
     explorer.move(1.0, 0.0, 0.1)
-    assert explorer.x > start_x and explorer.y == pytest.approx(start_y)
+    assert explorer.x > start_x and explorer.y == approx(start_y)
 
     # Tenta atravessar a muralha norte (y=0..1 solido): deve parar antes do solido
     explorer.x, explorer.y = 10.0 * 64.0, 2.6 * 64.0
@@ -102,3 +103,6 @@ def test_versioned_city_json_and_explorer_collision_and_camera() -> None:
 
     cx, cy = compute_clamped_camera(10.0, 10.0, 960.0, 540.0, 8192.0, 8192.0)
     assert (cx, cy) == (0.0, 0.0)
+
+
+load_tests = make_load_tests(globals())

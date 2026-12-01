@@ -5,9 +5,7 @@ from __future__ import annotations
 import pathlib
 
 import moderngl
-import numpy as np
 import pygame
-import pytest
 
 from config.display import (
     CONFIRM_TIMEOUT_SECONDS,
@@ -32,6 +30,7 @@ from src.rendering.city.protocol import CityViewState, ViewerDebugFlags
 from src.rendering.display import DisplayManager, PygameWindowBackend, SdlSwapControl, ViewportCalculator
 from src.ui.options_menu import OptionsMenuController
 from tests.test_display import FakeSwapControl, FakeWindowBackend
+from tests.unit_support import approx, flip_rows, make_load_tests, pixel_luma, pixel_rgb
 
 ROOT_DIR: pathlib.Path = pathlib.Path(__file__).resolve().parent.parent
 
@@ -71,9 +70,9 @@ def test_city_movement_and_clock_match_across_10_30_60_fps_and_freeze_clamped() 
         clock_deltas.append(app._clock.minutes_of_day - start_min)
 
     for dist in distances:
-        assert dist == pytest.approx(EXPLORER_SPEED_PX_S, abs=0.5)
-    assert clock_deltas[0] == pytest.approx(clock_deltas[1], abs=1e-4)
-    assert clock_deltas[1] == pytest.approx(clock_deltas[2], abs=1e-4)
+        assert dist == approx(EXPLORER_SPEED_PX_S, abs=0.5)
+    assert clock_deltas[0] == approx(clock_deltas[1], abs=1e-4)
+    assert clock_deltas[1] == approx(clock_deltas[2], abs=1e-4)
 
     # Protecao contra travamento/arraste modal de 5 s nao teleporta o jogador
     freeze_app = CityExplorerApp()
@@ -94,7 +93,7 @@ def test_city_timers_duration_and_10s_video_revert_accurate_at_5_fps(tmp_path: p
         while app_dur.step_frame(dummy, 0.20, 5.0, lambda: None, move_axis=(0.0, 0.0)):
             frames += 1
         assert frames == 4  # Quadros em 0.2, 0.4, 0.6, 0.8 s; no 5o quadro (1.0 s) encerra
-        assert app_dur._elapsed_s == pytest.approx(1.0, abs=1e-6)
+        assert app_dur._elapsed_s == approx(1.0, abs=1e-6)
 
         # 2. Confirmacao de video de 10 s a 5 FPS (50 quadros de 0.20 s) reverte no 10o segundo real
         backend = FakeWindowBackend()
@@ -185,7 +184,7 @@ def test_city_scale_mode_1024x768_and_light_scale_pct_affect_rendered_output() -
         cx, cy = compute_clamped_camera(px, py, LOGICAL_WIDTH / dbg.zoom, LOGICAL_HEIGHT / dbg.zoom, ww, wh)
         torch = LightSource("player_torch", px, py, float(TILE_SIZE) * 6.0, (1.0, 0.80, 0.45), 1.6, LightKind.LANTERN)
 
-        def capture_screen(vp) -> np.ndarray:
+        def capture_screen(vp) -> bytes:
             st = CityViewState(px, py, 24.0, cx, cy, clk, ambient_at(clk), celestial_at(clk), (torch,), {}, (), 60.0, True, 0.0, dbg, vp)
             renderer._upload_world_surfaces(st)
             renderer._render_lit_to_composite(st)
@@ -197,7 +196,7 @@ def test_city_scale_mode_1024x768_and_light_scale_pct_affect_rendered_output() -
             ctx.viewport = vp.as_gl_tuple()
             renderer._composite_tex.use(location=0)
             renderer._vao_overlay.render(moderngl.TRIANGLES)
-            img = np.frombuffer(out_tex.read(), dtype=np.uint8).reshape((win_size[1], win_size[0], 4))[::-1].copy()
+            img = flip_rows(out_tex.read(), win_size[0], win_size[1], 4)
             ctx.screen.use()
             out_fbo.release()
             out_tex.release()
@@ -205,18 +204,16 @@ def test_city_scale_mode_1024x768_and_light_scale_pct_affect_rendered_output() -
 
         img_int = capture_screen(vp_int)
         img_fit = capture_screen(vp_fit)
-        # Na coluna x=10, Inteira tem barra preta (bar_left=32), Ajustar tem cidade iluminada!
-        assert int(np.max(img_int[384, 10, :3])) == 0
-        assert float(np.mean(img_fit[384, 10, :3])) > 10.0
+        assert max(pixel_rgb(img_int, win_size[0], 10, 384, 4)) == 0
+        assert pixel_luma(img_fit, win_size[0], 10, 384, 4) > 10.0
 
-        # Escala da luz 100% -> 75% -> 50% redimensiona light_tex e emissive_tex e altera saida
         assert renderer.light_tex_size == (960, 540) and renderer.emissive_tex_size == (960, 540)
         renderer.set_light_scale_pct(75)
         assert renderer.light_tex_size == (720, 405) and renderer.emissive_tex_size == (720, 405)
         renderer.set_light_scale_pct(50)
         assert renderer.light_tex_size == (480, 270) and renderer.emissive_tex_size == (480, 270)
         img_fit_50 = capture_screen(vp_fit)
-        assert np.any(img_fit != img_fit_50)
+        assert img_fit != img_fit_50
         assert ctx.error == "GL_NO_ERROR"
         renderer.release()
     finally:
@@ -232,3 +229,6 @@ def test_effective_fps_cap_respects_limit_below_refresh_and_failed_vsync() -> No
     assert compute_effective_fps_cap(60, vsync_active=True, refresh_hz=60) == 0
     assert compute_effective_fps_cap(60, vsync_active=False, refresh_hz=60) == 60
     assert compute_effective_fps_cap(0, vsync_active=False, refresh_hz=60) == 0
+
+
+load_tests = make_load_tests(globals())

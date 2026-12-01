@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-import pytest
+from tests.unit_support import approx, make_load_tests, parametrize
+
 
 from config.time import MINUTES_PER_DAY, TimePhase
 from src.domain.time.ambient import ambient_at
 from src.domain.time.clock import GameClock, phase_for_minute
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("minute", "expected"),
     [
         (0.0, TimePhase.MADRUGADA),
@@ -68,5 +69,8 @@ def test_ambient_at_interpolates_and_wraps_smoothly_across_midnight() -> None:
     assert abs(late_night.intensity - just_midnight.intensity) < 0.02
 
     profile = dusk.to_ambient_profile()
-    assert profile.effective_rgb == pytest.approx(dusk.effective_rgb)
+    assert profile.effective_rgb == approx(dusk.effective_rgb)
     assert MINUTES_PER_DAY == 1440
+
+
+load_tests = make_load_tests(globals())

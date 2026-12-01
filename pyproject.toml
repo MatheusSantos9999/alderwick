@@ -1,4 +1,9 @@
-[tool.pytest.ini_options]
-pythonpath = ["."]
-testpaths = ["tests"]
-addopts = "-v"
+[project]
+name = "alderwick-apresentacao"
+version = "1.0.0a0"
+description = "Alderwick Alpha Build v1.0.0 — Versao Apresentacao (pygame-ce + moderngl)"
+requires-python = ">=3.12"
+dependencies = [
+    "pygame-ce==2.5.8",
+    "moderngl==5.13.0",
+]

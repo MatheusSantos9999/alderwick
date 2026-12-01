@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import moderngl
-import numpy as np
 import pygame
 
 from config.display import LOGICAL_HEIGHT, LOGICAL_WIDTH
@@ -11,6 +10,7 @@ from config.lighting import CITY_MAX_GPU_LIGHTS, FALLOFF_NORM_K
 from config.performance import MAX_LIGHTS_HARD_CAP
 from config.world import TILE_SIZE
 from src.assets.shader_loader import ShaderLoader
+from src.core.byte_grid import float32_bytes
 from src.domain.world.interior_gen import build_interior_heightmap, build_interior_occluder_grid
 from src.domain.world.interior_schema import InteriorMap
 from src.domain.world.schema import CityMap
@@ -154,8 +154,8 @@ class ModernGLCityRenderer:
 
     def _init_gpu_objects(self, win_size: tuple[int, int]) -> None:
         """Compila shaders city_lit, city_composite e upscale e aloca VAOs/buffers."""
-        self._vbo = self._ctx.buffer(np.array(QUAD_VERTS, dtype="f4").tobytes())
-        self._vbo_ui = self._ctx.buffer(np.array(UI_QUAD_VERTS, dtype="f4").tobytes())
+        self._vbo = self._ctx.buffer(float32_bytes(QUAD_VERTS))
+        self._vbo_ui = self._ctx.buffer(float32_bytes(UI_QUAD_VERTS))
         self._prog_lit = self._loader.compile_program(self._ctx, "quad.vert.glsl", "city_lit.frag.glsl")
         self._prog_comp = self._loader.compile_program(self._ctx, "quad.vert.glsl", "city_composite.frag.glsl")
         self._prog_ui = self._loader.compile_program(self._ctx, "quad.vert.glsl", "upscale.frag.glsl")

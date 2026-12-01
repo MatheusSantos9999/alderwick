@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from collections import deque
 
-import numpy as np
-
 from config.city import BuildingKind
 from config.interiors import (
     ALLOWED_PROPS_BY_KIND,
@@ -18,6 +16,7 @@ from config.interiors import (
 )
 from config.lighting import HEIGHTMAP_SUBTILES
 from config.world import TILE_SIZE
+from src.core.byte_grid import ByteGrid
 from src.core.rng import DeterministicRNG
 from src.domain.lighting_model import LightKind, LightSource
 from src.domain.world.interior_layouts import populate_room_layout
@@ -186,13 +185,11 @@ def _expand_bfs_neighbors(
             queue.append((nx, ny))
 
 
-def build_interior_occluder_grid(room: InteriorMap, sub_tiles: int = HEIGHTMAP_SUBTILES) -> np.ndarray:
+def build_interior_occluder_grid(room: InteriorMap, sub_tiles: int = HEIGHTMAP_SUBTILES) -> ByteGrid:
     """Gera mascara binaria uint8 (0 ou 255) de paredes e pilares para JFA 2D SDF."""
-    base = np.asarray(room.occluders, dtype=np.uint8)
-    binary = np.where(base > 0, 255, 0).astype(np.uint8)
-    return np.repeat(np.repeat(binary, sub_tiles, axis=0), sub_tiles, axis=1)
+    return ByteGrid.from_binary_rows(room.occluders, scale=sub_tiles, solid=255)
 
 
-def build_interior_heightmap(room: InteriorMap, sub_tiles: int = HEIGHTMAP_SUBTILES) -> np.ndarray:
+def build_interior_heightmap(room: InteriorMap, sub_tiles: int = HEIGHTMAP_SUBTILES) -> ByteGrid:
     """Gera heightmap plano (altura zero) para desabilitar sombra solar em interiores."""
-    return np.zeros((room.height * sub_tiles, room.width * sub_tiles), dtype=np.uint8)
+    return ByteGrid(room.width * sub_tiles, room.height * sub_tiles, fill=0)

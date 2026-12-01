@@ -5,7 +5,6 @@ from __future__ import annotations
 import pathlib
 
 import moderngl
-import numpy as np
 import pygame
 
 from config.city import BuildingKind
@@ -26,17 +25,18 @@ from src.rendering.display import DisplayManager, PygameWindowBackend, SdlSwapCo
 from src.core.events import EventBus
 from src.core.settings import SettingsStore
 from src.ui.options_menu import MenuScreen, OptionsMenuController
+from tests.unit_support import flip_rows, make_load_tests, pixel_luma, pixel_rgb, unpack_f16_flat
 
 ROOT_DIR: pathlib.Path = pathlib.Path(__file__).resolve().parent.parent
 
 
-def _render_state_to_array(
+def _render_state_to_bytes(
     ctx: moderngl.Context,
     renderer: ModernGLCityRenderer,
     state: CityViewState,
     win_size: tuple[int, int],
-) -> np.ndarray:
-    """Renderiza o passe city_lit em FBO offscreen e retorna RGBA uint8 (H, W, 4) topo-esquerda."""
+) -> bytes:
+    """Renderiza o passe city_lit em FBO offscreen e retorna RGBA uint8 topo-esquerda."""
     out_tex = ctx.texture(win_size, 4)
     out_fbo = ctx.framebuffer(color_attachments=[out_tex])
     renderer._upload_world_surfaces(state)
@@ -49,18 +49,18 @@ def _render_state_to_array(
     renderer.baker.sdf_texture.use(location=2)
     renderer.baker.height_texture.use(location=3)
     renderer._vao_lit.render(moderngl.TRIANGLES)
-    img = np.frombuffer(out_tex.read(), dtype=np.uint8).reshape((win_size[1], win_size[0], 4))[::-1].copy()
+    img = flip_rows(out_tex.read(), win_size[0], win_size[1], 4)
     ctx.screen.use()
     out_fbo.release()
     out_tex.release()
     return img
 
 
-def _luma_at(img: np.ndarray, wx: float, wy: float, cam_x: float, cam_y: float, zoom: float) -> float:
+def _luma_at(img: bytes, width: int, wx: float, wy: float, cam_x: float, cam_y: float, zoom: float) -> float:
     """Retorna luminancia media RGB no pixel correspondente a (wx, wy) do mundo."""
     sx = int(round((wx - cam_x) * zoom))
     sy = int(round((wy - cam_y) * zoom))
-    return float(np.mean(img[sy, sx, :3]))
+    return pixel_luma(img, width, sx, sy, 4)
 
 
 def test_jfa_2d_sdf_and_quilez_torch_cast_real_shadows_behind_buildings() -> None:
@@ -75,15 +75,18 @@ def test_jfa_2d_sdf_and_quilez_torch_cast_real_shadows_behind_buildings() -> Non
         renderer = ModernGLCityRenderer(ctx, city, win_size, TILE_SIZE, logical_size=win_size)
 
         sdf_fbo = ctx.framebuffer(color_attachments=[renderer.baker.sdf_texture])
-        sdf = np.frombuffer(sdf_fbo.read(components=1, dtype="f2"), dtype=np.float16).reshape((512, 512))[::-1]
+        sdf_flat = unpack_f16_flat(sdf_fbo.read(components=1, dtype="f2"))
         ctx.screen.use()
         sdf_fbo.release()
 
+        def sdf_at(x: int, y: int) -> float:
+            return sdf_flat[(511 - y) * 512 + x]
+
         sub = HEIGHTMAP_SUBTILES
         tower = next(b for b in city.buildings if b.kind == BuildingKind.CLOCK_TOWER)
-        inside_val = float(sdf[(tower.bounds.y + 2) * sub, (tower.bounds.x + 2) * sub])
-        near_val = float(sdf[(tower.bounds.y2 + 1) * sub, (tower.bounds.x + 2) * sub])
-        far_val = float(sdf[(tower.bounds.y2 + 6) * sub, (tower.bounds.x + 2) * sub])
+        inside_val = sdf_at((tower.bounds.x + 2) * sub, (tower.bounds.y + 2) * sub)
+        near_val = sdf_at((tower.bounds.x + 2) * sub, (tower.bounds.y2 + 1) * sub)
+        far_val = sdf_at((tower.bounds.x + 2) * sub, (tower.bounds.y2 + 6) * sub)
         assert inside_val < 0.0
         assert 0.0 < near_val < far_val
 
@@ -98,9 +101,9 @@ def test_jfa_2d_sdf_and_quilez_torch_cast_real_shadows_behind_buildings() -> Non
             px, py, 24.0, cam_x, cam_y, clock, ambient_at(clock), celestial_at(clock),
             (torch,), {}, (), 60.0, True, 0.0, debug,
         )
-        img = _render_state_to_array(ctx, renderer, state, win_size)
-        open_luma = _luma_at(img, px, py + 5.5 * TILE_SIZE, cam_x, cam_y, debug.zoom)
-        shad_luma = _luma_at(img, px + 10.5 * TILE_SIZE, py, cam_x, cam_y, debug.zoom)
+        img = _render_state_to_bytes(ctx, renderer, state, win_size)
+        open_luma = _luma_at(img, win_size[0], px, py + 5.5 * TILE_SIZE, cam_x, cam_y, debug.zoom)
+        shad_luma = _luma_at(img, win_size[0], px + 10.5 * TILE_SIZE, py, cam_x, cam_y, debug.zoom)
 
         assert ctx.error == "GL_NO_ERROR"
         assert open_luma > shad_luma + 18.0, f"Esperado iluminado ({open_luma:.1f}) > sombra ({shad_luma:.1f})"
@@ -134,51 +137,41 @@ def test_directional_sun_and_player_shadows_react_to_time_of_day_without_double_
         # Jogador em piso limpo ao sul da Torre, dentro da janela de renderizacao
         open_player = (tcx, (tower.bounds.y2 + 2.0) * TILE_SIZE)
 
-        def render_at(minute: float, player_xy: tuple[float, float]) -> np.ndarray:
+        def render_at(minute: float, player_xy: tuple[float, float]) -> bytes:
             clk = GameClock(start_minute=minute)
             st = CityViewState(
                 player_xy[0], player_xy[1], 24.0, cam_x, cam_y, clk, ambient_at(clk),
                 celestial_at(clk), (), {}, (), 60.0, False, 0.0, debug,
             )
-            return _render_state_to_array(ctx, renderer, st, win_size)
+            return _render_state_to_bytes(ctx, renderer, st, win_size)
 
-        # 1. Amanhecer (06:30): Sol no Leste -> sombra da Torre cai para Oeste
         img_dawn = render_at(390.0, open_player)
-        dawn_west = _luma_at(img_dawn, *west_pt, cam_x, cam_y, debug.zoom)
-        dawn_east = _luma_at(img_dawn, *east_pt, cam_x, cam_y, debug.zoom)
+        dawn_west = _luma_at(img_dawn, win_size[0], *west_pt, cam_x, cam_y, debug.zoom)
+        dawn_east = _luma_at(img_dawn, win_size[0], *east_pt, cam_x, cam_y, debug.zoom)
         assert dawn_east > dawn_west + 15.0, f"06:30 esperado Leste({dawn_east:.1f}) > Oeste({dawn_west:.1f})"
 
-        # 2. Entardecer (18:30): Sol no Oeste -> sombra da Torre cai para Leste
         img_dusk = render_at(1110.0, open_player)
-        dusk_west = _luma_at(img_dusk, *west_pt, cam_x, cam_y, debug.zoom)
-        dusk_east = _luma_at(img_dusk, *east_pt, cam_x, cam_y, debug.zoom)
+        dusk_west = _luma_at(img_dusk, win_size[0], *west_pt, cam_x, cam_y, debug.zoom)
+        dusk_east = _luma_at(img_dusk, win_size[0], *east_pt, cam_x, cam_y, debug.zoom)
         assert dusk_west > dusk_east + 15.0, f"18:30 esperado Oeste({dusk_west:.1f}) > Leste({dusk_east:.1f})"
 
-        # 3. Meio-Dia (12:30): Sol alto -> ambos Oeste e Leste a 2.5 tiles estao fora da sombra curta
         img_noon = render_at(750.0, open_player)
-        noon_west = _luma_at(img_noon, *west_pt, cam_x, cam_y, debug.zoom)
-        noon_east = _luma_at(img_noon, *east_pt, cam_x, cam_y, debug.zoom)
+        noon_west = _luma_at(img_noon, win_size[0], *west_pt, cam_x, cam_y, debug.zoom)
+        noon_east = _luma_at(img_noon, win_size[0], *east_pt, cam_x, cam_y, debug.zoom)
         assert abs(noon_west - noon_east) < 8.0, f"12:30 esperado simetria ({noon_west:.1f} vs {noon_east:.1f})"
 
-        # 4. Sombra propria do jogador (Skew Projection) em 18:30 cai para Leste, sem escurecer Oeste
         cel_dusk = celestial_at(GameClock(start_minute=1110.0))
         dx, dy = cel_dusk.shadow_dir_2d
         p_shad_pt = (open_player[0] + dx * 44.0, open_player[1] + dy * 44.0)
         p_lit_pt = (open_player[0] - dx * 44.0, open_player[1] - dy * 44.0)
-        player_shad_luma = _luma_at(img_dusk, *p_shad_pt, cam_x, cam_y, debug.zoom)
-        player_lit_luma = _luma_at(img_dusk, *p_lit_pt, cam_x, cam_y, debug.zoom)
-        assert player_lit_luma > player_shad_luma + 15.0, (
-            f"Sombra do jogador 18:30 esperada mais escura: lit={player_lit_luma:.1f}, shad={player_shad_luma:.1f}"
-        )
+        player_shad_luma = _luma_at(img_dusk, win_size[0], *p_shad_pt, cam_x, cam_y, debug.zoom)
+        player_lit_luma = _luma_at(img_dusk, win_size[0], *p_lit_pt, cam_x, cam_y, debug.zoom)
+        assert player_lit_luma > player_shad_luma + 15.0
 
-        # 5. Mascara unica anti-double-darkening: jogador dentro da sombra da Torre nao escurece 2x
-        # Coloca jogador a 1.5 tiles a Leste da Torre (dentro da sombra) e mede no ponto onde sua sombra cai (east_pt)
         player_in_shadow = (east_pt[0] - dx * 44.0, east_pt[1] - dy * 44.0)
         img_overlap = render_at(1110.0, player_in_shadow)
-        overlap_luma = _luma_at(img_overlap, *east_pt, cam_x, cam_y, debug.zoom)
-        assert abs(overlap_luma - dusk_east) <= 2.0, (
-            f"Double darkening detectado! Torre sozinha={dusk_east:.1f}, Torre+Jogador={overlap_luma:.1f}"
-        )
+        overlap_luma = _luma_at(img_overlap, win_size[0], *east_pt, cam_x, cam_y, debug.zoom)
+        assert abs(overlap_luma - dusk_east) <= 2.0
 
         assert ctx.error == "GL_NO_ERROR"
         renderer.release()
@@ -235,10 +228,10 @@ def test_emissive_window_spill_lights_cull_and_illuminate_street_without_roof_le
             door_x + 5.0 * TILE_SIZE, door_y + 2.0 * TILE_SIZE, 24.0, cam_x, cam_y, clk,
             ambient_at(clk), celestial_at(clk), (tower_win,), {}, (), 60.0, False, 0.0, debug,
         )
-        img = _render_state_to_array(ctx, renderer, st, win_size)
-        front_luma = _luma_at(img, door_x, door_y + 0.5 * TILE_SIZE, cam_x, cam_y, debug.zoom)
-        far_dark_luma = _luma_at(img, door_x - 5.5 * TILE_SIZE, door_y + 0.5 * TILE_SIZE, cam_x, cam_y, debug.zoom)
-        behind_roof_luma = _luma_at(img, door_x, (tower.bounds.y + 1.0) * TILE_SIZE, cam_x, cam_y, debug.zoom)
+        img = _render_state_to_bytes(ctx, renderer, st, win_size)
+        front_luma = _luma_at(img, win_size[0], door_x, door_y + 0.5 * TILE_SIZE, cam_x, cam_y, debug.zoom)
+        far_dark_luma = _luma_at(img, win_size[0], door_x - 5.5 * TILE_SIZE, door_y + 0.5 * TILE_SIZE, cam_x, cam_y, debug.zoom)
+        behind_roof_luma = _luma_at(img, win_size[0], door_x, (tower.bounds.y + 1.0) * TILE_SIZE, cam_x, cam_y, debug.zoom)
 
         assert ctx.error == "GL_NO_ERROR"
         assert front_luma > far_dark_luma + 20.0, f"Janela deveria iluminar a frente ({front_luma:.1f} vs {far_dark_luma:.1f})"
@@ -325,12 +318,11 @@ def test_city_renderer_enforces_960x540_logical_viewport_and_dynamic_tile_size()
         ctx.viewport = vp.as_gl_tuple()
         renderer._composite_tex.use(location=0)
         renderer._vao_overlay.render(moderngl.TRIANGLES)
-        img = np.frombuffer(out_tex.read(), dtype=np.uint8).reshape((win_size[1], win_size[0], 4))[::-1]
+        img = flip_rows(out_tex.read(), win_size[0], win_size[1], 4)
 
-        # Barras pretas fora de [160..1120) x [90..630) e cidade iluminada no centro
-        assert int(np.max(img[20, 20, :3])) == 0
-        assert int(np.max(img[360, 50, :3])) == 0
-        assert float(np.mean(img[360, 640, :3])) > 40.0
+        assert max(pixel_rgb(img, win_size[0], 20, 20, 4)) == 0
+        assert max(pixel_rgb(img, win_size[0], 50, 360, 4)) == 0
+        assert pixel_luma(img, win_size[0], 640, 360, 4) > 40.0
         assert ctx.error == "GL_NO_ERROR"
         ctx.screen.use()
         out_fbo.release()
@@ -340,3 +332,6 @@ def test_city_renderer_enforces_960x540_logical_viewport_and_dynamic_tile_size()
         ctx.release()
         win.destroy()
         pygame.quit()
+
+
+load_tests = make_load_tests(globals())

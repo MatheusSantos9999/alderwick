@@ -6,9 +6,9 @@ import math
 from typing import Sequence
 
 import moderngl
-import numpy as np
 
 from src.assets.shader_loader import ShaderLoader
+from src.core.byte_grid import ByteGrid, float32_bytes
 from src.domain.lighting_model import OccluderBox
 from src.domain.world.heightmap import build_city_heightmap, build_city_occluder_grid
 from src.domain.world.schema import CityMap
@@ -45,12 +45,12 @@ class CitySdfBaker:
     def from_grids(
         cls,
         ctx: moderngl.Context,
-        occ_grid: np.ndarray,
-        h_grid: np.ndarray,
+        occ_grid: ByteGrid,
+        h_grid: ByteGrid,
         world_size: tuple[float, float],
         shader_loader: ShaderLoader | None = None,
     ) -> CitySdfBaker:
-        """Executa JFA 2D SDF diretamente sobre matrizes de oclusores/altura (ex.: interior)."""
+        """Executa JFA 2D SDF diretamente sobre grades de oclusores/altura (ex.: interior)."""
         baker = cls.__new__(cls)
         baker._init_from_grids(ctx, occ_grid, h_grid, world_size, shader_loader)
         return baker
@@ -58,18 +58,18 @@ class CitySdfBaker:
     def _init_from_grids(
         self,
         ctx: moderngl.Context,
-        occ_grid: np.ndarray,
-        h_grid: np.ndarray,
+        occ_grid: ByteGrid,
+        h_grid: ByteGrid,
         world_size: tuple[float, float],
         shader_loader: ShaderLoader | None = None,
     ) -> None:
-        """Envia matrizes uint8 para a GPU e executa o pipeline Jump Flooding uma vez."""
+        """Envia grades uint8 para a GPU e executa o pipeline Jump Flooding uma vez."""
         self._ctx = ctx
         self._world_size = world_size
         self._loader = shader_loader or ShaderLoader()
         self._height_tex = self._upload_r8(h_grid, moderngl.LINEAR)
         self._occ_tex = self._upload_r8(occ_grid, moderngl.NEAREST)
-        self._sdf_tex = self._bake_jfa_sdf(occ_grid.shape[1], occ_grid.shape[0])
+        self._sdf_tex = self._bake_jfa_sdf(occ_grid.width, occ_grid.height)
 
     @property
     def sdf_texture(self) -> moderngl.Texture:
@@ -95,11 +95,9 @@ class CitySdfBaker:
         self._occ_tex.release()
         self._height_tex.release()
 
-    def _upload_r8(self, grid: np.ndarray, filt: int) -> moderngl.Texture:
-        """Envia matriz uint8 invertida em Y (topo mundo = v_uv 1.0) para textura R8."""
-        h, w = int(grid.shape[0]), int(grid.shape[1])
-        data = np.ascontiguousarray(grid[::-1]).tobytes()
-        tex = self._ctx.texture((w, h), 1, data=data)
+    def _upload_r8(self, grid: ByteGrid, filt: int) -> moderngl.Texture:
+        """Envia grade uint8 invertida em Y (topo mundo = v_uv 1.0) para textura R8."""
+        tex = self._ctx.texture((grid.width, grid.height), 1, data=grid.to_gl_bytes_flipped())
         tex.filter = (filt, filt)
         tex.repeat_x = False
         tex.repeat_y = False
@@ -107,7 +105,7 @@ class CitySdfBaker:
 
     def _bake_jfa_sdf(self, width: int, height: int) -> moderngl.Texture:
         """Executa jfa_seed -> log2(N) passes ping-pong jfa_step -> jfa_to_sdf (R16F)."""
-        vbo = self._ctx.buffer(np.array(QUAD_VERTS, dtype="f4").tobytes())
+        vbo = self._ctx.buffer(float32_bytes(QUAD_VERTS))
         ping, pong = self._make_rg16f_target(width, height), self._make_rg16f_target(width, height)
         sdf_tex, sdf_fbo = self._make_r16f_target(width, height)
         self._run_seed_pass(vbo, ping[1], width, height)
