@@ -16,6 +16,7 @@ from config.world import TILE_SIZE
 from src.core.events import EventBus
 from src.core.rng import DeterministicRNG
 from src.core.settings import DisplaySettings, SettingsStore
+from src.domain.economy import MerchantRegistry, PlayerWallet, TradeController
 from src.domain.lighting_model import CameraRect, LightCuller, LightKind, LightRegistry, LightSource, NullShadowProvider
 from src.domain.npc.citizens import CitizenPopulation, VisibleCitizen
 from src.domain.npc.dialogue import DialogueController
@@ -66,13 +67,13 @@ class CityExplorerApp:
     ) -> None:
         """Carrega mapa versionado (ou pasta de teste), inicializa relogio, luzes e NPCs."""
         self._city_path = city_path or CITY_JSON_PATH
-        self._poi_path = poi_path or (self._city_path.parent / "poi.json")
-        self._city = load_city(self._city_path, self._poi_path)
+        self._poi_path, self._city = poi_path or (self._city_path.parent / "poi.json"), load_city(self._city_path, poi_path or (self._city_path.parent / "poi.json"))
         self._session = WorldSceneSession(self._city, TILE_SIZE)
         self._explorer, self._clock, self._culler, self._debug = self._session.city_explorer, GameClock(), LightCuller(), ViewerDebugFlags()
         self._lights, self._torch = self._build_lighting()
         self._citizens, self._npcs = self._build_population(demo_npcs)
-        self._dialogue, self._duration, self._use_cpu = DialogueController(), duration, use_cpu_renderer
+        self._wallet, self._merchants = PlayerWallet(), MerchantRegistry()
+        self._dialogue, self._trade, self._duration, self._use_cpu = DialogueController(), TradeController(self._wallet, self._merchants), duration, use_cpu_renderer
         self._win_size, self._elapsed_s, self._max_lights, self._fps_cap = DEFAULT_VIEWER_SIZE, 0.0, CITY_MAX_GPU_LIGHTS, 60
         self._init_runtime_handles()
 
@@ -84,9 +85,9 @@ class CityExplorerApp:
         self._gl_renderer: ModernGLCityRenderer | None = None
 
     def _build_lighting(self) -> tuple[LightRegistry, LightSource]:
-        """Registra tocha do jogador, janelas emissivas e lampioes/braseiros da praca."""
+        """Registra tocha do jogador (apagada de dia), janelas emissivas e lampioes."""
         reg = LightRegistry()
-        torch = LightSource("player_torch", self._explorer.x, self._explorer.y, float(TILE_SIZE) * 5.2, (1.0, 0.80, 0.45), 1.45, LightKind.LANTERN, 0.04, 8.0, 0.0, True)
+        torch = LightSource("player_torch", self._explorer.x, self._explorer.y, float(TILE_SIZE) * 5.2, (1.0, 0.80, 0.45), 1.35, LightKind.LANTERN, 0.04, 8.0, 0.0, True, enabled=False)
         reg.register(torch)
         for light in (*build_building_window_lights(self._city.poi_catalog, TILE_SIZE), *build_plaza_landmark_lights(self._city, TILE_SIZE)):
             reg.register(light)
@@ -222,22 +223,38 @@ class CityExplorerApp:
         return True
 
     def _handle_event(self, fallback_renderer: CityRenderer, ev: pygame.event.Event) -> bool:
-        """Roteia um unico evento pygame priorizando janela, dialogo ativo e menu ESC."""
+        """Roteia um unico evento pygame priorizando janela, modais e menu ESC."""
         if ev.type in (pygame.QUIT, pygame.WINDOWCLOSE):
             return False
         if ev.type in (pygame.VIDEORESIZE, pygame.WINDOWRESIZED, pygame.WINDOWSIZECHANGED):
             self._apply_resize(fallback_renderer, ev)
             return True
-        if self._dialogue.is_open and ev.type == pygame.KEYDOWN:
-            return self._handle_dialogue_key(ev.key)
+        if (self._trade.is_open or self._dialogue.is_open) and ev.type == pygame.KEYDOWN:
+            return self._handle_trade_key(ev.key) if self._trade.is_open else self._handle_dialogue_key(ev.key)
         if self._menu is not None:
             return self._route_menu_event(ev)
         return True if ev.type != pygame.KEYDOWN else self._handle_key(ev.key)
 
+    def _handle_trade_key(self, key: int) -> bool:
+        """Controla navegacao, troca de aba Comprar/Vender, confirmacao e fechamento."""
+        if key == pygame.K_ESCAPE:
+            self._trade.close()
+        elif key in (pygame.K_UP, pygame.K_w, pygame.K_DOWN, pygame.K_s):
+            self._trade.move_selection(-1 if key in (pygame.K_UP, pygame.K_w) else 1)
+        elif key in (pygame.K_TAB, pygame.K_LEFT, pygame.K_RIGHT, pygame.K_a, pygame.K_d):
+            self._trade.toggle_mode()
+        elif key in (pygame.K_e, pygame.K_RETURN, pygame.K_SPACE):
+            self._trade.execute_selected()
+        return True
+
     def _handle_dialogue_key(self, key: int) -> bool:
-        """Avanca ou encerra caixa de dialogo ativa sem abrir o menu ESC no mesmo clique."""
+        """Avanca/encerra dialogo ou abre troca direta com [B] se for mercador acordado."""
         if key == pygame.K_ESCAPE:
             self._dialogue.close()
+        elif key == pygame.K_b and self._dialogue.speaker is not None and self._dialogue.view() is not None and self._dialogue.view().can_trade:  # type: ignore[union-attr]
+            sp = self._dialogue.speaker
+            self._dialogue.close()
+            self._trade.open(sp)
         elif key in (pygame.K_e, pygame.K_SPACE, pygame.K_RETURN):
             self._dialogue.advance()
         return True
@@ -264,11 +281,11 @@ class CityExplorerApp:
         self._current_renderer(fallback_renderer).resize(*self._win_size)
 
     def _handle_key(self, key: int) -> bool:
-        """Executa atalhos de interacao (E), controle do tempo, tocha e diagnostico."""
+        """Executa atalhos de interacao (E), trocas (B), relogio, tocha e diagnostico."""
         if key == pygame.K_ESCAPE:
             return self._menu is not None
-        if key in (pygame.K_e, pygame.K_RETURN):
-            self._trigger_context_interact()
+        if key in (pygame.K_e, pygame.K_RETURN, pygame.K_b):
+            self._trigger_merchant_trade() if key == pygame.K_b else self._trigger_context_interact()
             return True
         if not self._handle_clock_key(key):
             self._handle_view_key(key)
@@ -281,9 +298,17 @@ class CityExplorerApp:
         if self._citizens is not None:
             near = self._citizens.find_nearby_citizen(self._session.player_x, self._session.player_y, self._session.active_interior, float(TILE_SIZE))
             if near is not None:
-                self._dialogue.open(near[0], near[1], self._clock)
+                self._dialogue.open(near[0], near[1], self._clock, self._merchants.is_merchant(near[0]))
                 return
         self._session.trigger_interact()
+
+    def _trigger_merchant_trade(self) -> None:
+        """Abre painel de trocas quando ha um mercador acordado dentro do raio de alcance."""
+        if self._session.fade_alpha > 0.0 or self._citizens is None:
+            return
+        near = self._citizens.find_nearby_citizen(self._session.player_x, self._session.player_y, self._session.active_interior, float(TILE_SIZE))
+        if near is not None and not near[2].is_sleeping and self._merchants.is_merchant(near[0]):
+            self._trade.open(near[0])
 
     def _handle_clock_key(self, key: int) -> bool:
         """Processa atalhos de relogio (P, T, [ e ]) retornando True se tratados."""
@@ -329,7 +354,8 @@ class CityExplorerApp:
                 return
         self._session.update_fade(raw_dt)
         sim_dt = min(raw_dt, MODAL_SPIKE_THRESHOLD_S)
-        ix, iy = (0.0, 0.0) if self._dialogue.is_open else (move_axis if move_axis is not None else self._read_move_axis())
+        modal_open = self._dialogue.is_open or self._trade.is_open
+        ix, iy = (0.0, 0.0) if modal_open else (move_axis if move_axis is not None else self._read_move_axis())
         self._advance_simulation(sim_dt, ix, iy)
 
     def _read_move_axis(self) -> tuple[float, float]:
@@ -340,14 +366,32 @@ class CityExplorerApp:
         return (ix, iy)
 
     def _advance_simulation(self, sim_dt: float, ix: float, iy: float) -> None:
-        """Integra fisica da cena ativa e relogio em subpassos <= 50 ms."""
+        """Integra fisica da cena ativa, relogio e caminhada A* dos cidadaos em subpassos."""
         remaining = sim_dt
+        paused_id = self._paused_citizen_id()
         while remaining > 1e-9:
             step = min(remaining, MAX_SIM_SUBSTEP_S)
             self._session.move(ix, iy, step)
             self._torch.x, self._torch.y = self._session.player_x, self._session.player_y
-            self._npcs.on_clock_event(self._clock, self._clock.advance(step))
+            self._step_clock_and_citizens(step, paused_id)
             remaining -= step
+
+    def _paused_citizen_id(self) -> str | None:
+        """Retorna npc_id que deve permanecer parado por estar em conversa ou troca."""
+        if self._trade.is_open:
+            return self._trade.active_merchant_id
+        view = self._dialogue.view()
+        return view.npc_id if view is not None else None
+
+    def _step_clock_and_citizens(self, step: float, paused_npc_id: str | None) -> None:
+        """Avanca relogio de dominio, dispara eventos e caminha cidadaos continuamente."""
+        report = self._clock.advance(step)
+        if self._citizens is not None:
+            self._citizens.on_clock_event(self._clock, report, instant=False)
+            if not self._clock.paused:
+                self._citizens.step(step, self._session.active_interior, paused_npc_id)
+        else:
+            self._npcs.on_clock_event(self._clock, report)
 
     def _compute_camera(self) -> tuple[float, float]:
         """Calcula origem (cam_x, cam_y) centralizada na sala interna ou na cidade."""
@@ -366,17 +410,23 @@ class CityExplorerApp:
         return self._citizens.visible_in_interior(room) if room is not None else self._citizens.visible_in_exterior()
 
     def _current_prompt(self) -> str:
-        """Retorna banner contextual de conversa com NPC ou entrada/saida de porta."""
-        if self._dialogue.is_open or self._session.fade_alpha > 0.0:
+        """Retorna banner contextual de conversa/troca com NPC ou entrada/saida de porta."""
+        if self._dialogue.is_open or self._trade.is_open or self._session.fade_alpha > 0.0:
             return ""
         if self._citizens is not None:
             near = self._citizens.find_nearby_citizen(self._session.player_x, self._session.player_y, self._session.active_interior, float(TILE_SIZE))
             if near is not None:
-                return f"[E] Conversar: {near[0].name} ({near[0].role})"
+                return self._format_citizen_prompt(near[0].name, near[0].role, not near[2].is_sleeping and self._merchants.is_merchant(near[0]))
         return self._session.interaction_prompt()
 
+    def _format_citizen_prompt(self, name: str, role: str, can_trade: bool) -> str:
+        """Formata placa de interacao destacando atalho [B] Negociar para mercadores."""
+        if can_trade:
+            return f"[E] Conversar  |  [B] Negociar: {name} ({role})"
+        return f"[E] Conversar: {name} ({role})"
+
     def _build_view_state(self, fps: float) -> CityViewState:
-        """Empacota CityViewState somente-leitura com interior, cidadaos, dialogo e fade."""
+        """Empacota CityViewState somente-leitura com interior, cidadaos, dialogo e trocas."""
         cam_x, cam_y = self._compute_camera()
         vw, vh = self._view_canvas_size()
         cam = CameraRect(cam_x, cam_y, vw / self._debug.zoom, vh / self._debug.zoom)
@@ -384,6 +434,6 @@ class CityExplorerApp:
         vp = self._display.viewport if self._display is not None else None
         return CityViewState(
             self._session.player_x, self._session.player_y, self._session.player_radius, cam_x, cam_y, self._clock, self._session.current_ambient(self._clock),
-            celestial_at(self._clock), lights, self._npcs.states, self._npcs.last_social_events, fps, self._torch.enabled, self._elapsed_s,
-            self._debug, vp, self._session.active_interior, self._session.fade_alpha, self._current_prompt(), self._visible_citizens(), self._dialogue.view(),
+            celestial_at(self._clock), lights, self._npcs.states, self._npcs.last_social_events, fps, self._torch.enabled, self._elapsed_s, self._debug, vp,
+            self._session.active_interior, self._session.fade_alpha, self._current_prompt(), self._visible_citizens(), self._dialogue.view(), self._trade.view(), self._wallet.gold,
         )

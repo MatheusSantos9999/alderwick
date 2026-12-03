@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
+from config.economy import PLAYER_STARTING_GOLD
+from src.domain.economy.trade import TradeView
 from src.domain.lighting_model import LightSource
 from src.domain.npc.citizens import VisibleCitizen
 from src.domain.npc.dialogue import DialogueView
@@ -79,6 +81,8 @@ class CityViewState:
     interaction_prompt: str = ""
     visible_citizens: tuple[VisibleCitizen, ...] = ()
     dialogue: DialogueView | None = None
+    trade: TradeView | None = None
+    player_gold: int = PLAYER_STARTING_GOLD
 
 
 class CityRenderer(Protocol):

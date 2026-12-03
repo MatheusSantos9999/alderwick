@@ -22,6 +22,7 @@ class DialogueView:
     text: str
     page_index: int
     page_count: int
+    can_trade: bool = False
 
 
 class DialogueController:
@@ -33,18 +34,25 @@ class DialogueController:
         self._activity_label: str = ""
         self._pages: tuple[str, ...] = ()
         self._index: int = 0
+        self._can_trade: bool = False
 
     @property
     def is_open(self) -> bool:
         """Retorna True enquanto uma caixa de dialogo estiver ativa na tela."""
         return self._speaker is not None
 
-    def open(self, profile: CitizenBlueprint, state: BehaviorState, clock: GameClock) -> None:
+    @property
+    def speaker(self) -> CitizenBlueprint | None:
+        """Retorna ficha do cidadao atualmente em conversa ou None se fechado."""
+        return self._speaker
+
+    def open(self, profile: CitizenBlueprint, state: BehaviorState, clock: GameClock, can_trade: bool = False) -> None:
         """Abre dialogo contextual montando saudacao do horario, atividade atual e falas."""
         self._speaker = profile
         self._activity_label = ACTIVITY_LABELS_PT.get(state.activity_id, state.activity_id)
         self._pages = build_dialogue_pages(profile, state, clock)
         self._index = 0
+        self._can_trade = can_trade and state.activity_id != "SLEEP"
 
     def advance(self) -> bool:
         """Avanca para a proxima pagina ou fecha ao terminar (retorna True se ainda aberto)."""
@@ -58,7 +66,7 @@ class DialogueController:
 
     def close(self) -> None:
         """Fecha imediatamente a caixa de dialogo ativa."""
-        self._speaker, self._activity_label, self._pages, self._index = None, "", (), 0
+        self._speaker, self._activity_label, self._pages, self._index, self._can_trade = None, "", (), 0, False
 
     def view(self) -> DialogueView | None:
         """Empacota o estado atual em DialogueView imutavel para HUD/GPU/CPU."""
@@ -67,7 +75,7 @@ class DialogueController:
         s = self._speaker
         return DialogueView(
             s.npc_id, s.name, s.role, s.personality, self._activity_label,
-            s.cloak_rgb, self._pages[self._index], self._index, len(self._pages),
+            s.cloak_rgb, self._pages[self._index], self._index, len(self._pages), self._can_trade,
         )
 
 

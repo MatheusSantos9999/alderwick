@@ -73,7 +73,7 @@ CITIZEN_BLUEPRINTS: tuple[CitizenBlueprint, ...] = (
         (
             "Bem-vindo a Taverna do Sino Dourado! O caldeirao esta quente e o barril acabou de ser aberto.",
             "Se quiser ouvir os boatos de Alderwick, volte ao entardecer quando os trabalhadores chegam.",
-            "Em breve vou abrir meu livro de pedidos no balcao para vender hidromel e ensopado quente.",
+            "Aperte B perto do balcao se quiser comprar hidromel, cerveja ou vender itens da sua mochila!",
         ),
     ),
     CitizenBlueprint(
@@ -91,7 +91,7 @@ CITIZEN_BLUEPRINTS: tuple[CitizenBlueprint, ...] = (
         (
             "Acordo antes do galo para acender o forno duplo! O cheiro de pao quente acorda a rua inteira.",
             "O pequeno Teo sempre passa correndo na porta esperando um pedaco de broa de mel.",
-            "Se bater a fome durante a exploracao, minha padaria tera paes frescos e tortas quentinhas.",
+            "Se bater a fome durante a exploracao, aperte B para levar paes frescos, broa de mel e tortas!",
         ),
     ),
     CitizenBlueprint(
@@ -100,7 +100,7 @@ CITIZEN_BLUEPRINTS: tuple[CitizenBlueprint, ...] = (
         (
             "Ervas colhidas na margem do lavadouro rendem elixires bem mais estaveis sob luz lunar.",
             "Catalogo cada frasco com cuidado — uma gota trocada transforma cha calmante em fumaca roxa.",
-            "Logo estarei negociando pocoes, lanternas de oleo e ervas raras aqui no Emporio.",
+            "Aperte B para negociar pocoes, oleo de lanterna ou vender ervas que encontrar pelo caminho!",
         ),
     ),
     CitizenBlueprint(
