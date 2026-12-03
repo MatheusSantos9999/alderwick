@@ -1,93 +1,103 @@
-# Alderwick — Alpha Build v1.0.0 (Versão B — Apenas `pygame-ce` + `moderngl`)
+# Alderwick — Protótipo Jogável (`pygame-ce` + `moderngl`)
 
-> [!WARNING]
-> **Status atual — `Alpha Build v1.0.0` (Build de Teste / Versão Apresentação — NÃO é a versão final do jogo):**
-> Esta branch (`versao-b-apresentacao`) é a **Versão B enxuta** da build de teste de Alderwick, refatorada para depender **exclusivamente de 2 bibliotecas externas (`pygame-ce` e `moderngl`)** + biblioteca padrão do Python (`stdlib`), eliminando completamente `numpy`, `Pillow` e `pytest` do runtime, das ferramentas e dos testes.
-> **O que ainda é temporário:** personagens usam silhuetas placeholder proporcionais, diálogos têm personalidades temporárias para validar rotinas e ainda faltam sistema de compras/inventário (próxima etapa), áudio, combate e save/load.
+> [!NOTE]
+> **Estado atual:** protótipo jogável em desenvolvimento (versão de apresentação).
+> O jogo usa **apenas duas bibliotecas externas**: `pygame-ce` e `moderngl`. Todo o restante funciona só com o Python padrão.
+> Ainda existem elementos temporários (como o visual simples dos personagens e a falta de áudio, combate e salvamento).
 
 ---
 
-## As 2 Bibliotecas Externas do Projeto
+## O que é o Alderwick
 
-| Biblioteca | Versão | Papel exato no Alderwick |
+**Alderwick** é um jogo 2D de exploração em uma vila medieval construída ao redor de uma grande Praça com Torre do Relógio.
+Você pode caminhar pelas ruas, ver o dia virar noite, entrar em casas e comércios, conversar com os moradores e negociar itens com os mercadores da vila.
+
+---
+
+## Como o jogo usa `pygame-ce` e `moderngl`
+
+| Biblioteca | Versão | O que ela faz no jogo |
 | :--- | :---: | :--- |
-| **`pygame-ce`** | `2.5.8` | Janela OpenGL/SDL2, leitura de teclado/eventos, temporização, carregamento de spritesheets/tilesets PNG (`64×64` e `96×144`), pintura 2D das camadas de albedo/emissivo/UI (`Surface`) e ferramentas off-line de preview/validação de assets. |
-| **`moderngl`** | `5.13.0` | Interface Python leve para **OpenGL 3.30 Core**: compilação de shaders GLSL, upload zero-copy BGRA, baking GPU **JFA 2D SDF** (cidade e interiores), buffer de iluminação **HDR (`RGBA16F`)**, sombras suaves de luzes locais + sombras direcionais Sol/Lua e composição com viewport/fade. |
-
-Todo o restante do projeto (geração procedural determinística, PRNG SplitMix64, grade binária `ByteGrid`, física de colisão, ciclo dia/noite, agendas dos 30 cidadãos, diálogos e os 103 testes em `unittest`) usa **apenas a biblioteca padrão do Python (`stdlib`)**.
+| **`pygame-ce`** | `2.5.8` | Abre a janela do jogo, lê o teclado, controla o tempo de cada quadro, carrega as imagens do cenário, desenha o mapa, os móveis, os personagens e as telas de diálogo e trocas. |
+| **`moderngl`** | `5.13.0` | Usa a placa de vídeo para calcular a iluminação em tempo real: luz do sol e da lua, sombras dos prédios e personagens, brilho das lareiras, forjas, lampiões, janelas e da tocha do jogador. |
 
 ---
 
-## O que o projeto pretende ser
+## O que já funciona no jogo
 
-**Alderwick** será um RPG 2D *top-down* em perspectiva oblíqua 3/4 com estética **Hi-Bit 2D** (resolução lógica `960×540`, tiles `64×64`, portas `96×144`), ambientado em uma vila medieval construída ao redor da **Praça do Campanário (*Belfry Square*)** e de sua Torre do Relógio — inspirada na estrutura cíclica de cidade viva de *Majora's Mask* (Clock Town) e na leitura arquitetônica de *A Link to the Past*.
-
----
-
-## O que já funciona nesta Alpha Build v1.0.0
-
-- **Cidade exterior Hi-Bit 2D real (15 folhas + 10 máscaras emissivas):** travamento de câmera em pixel inteiro (`snap_camera_px`, zero tremor relativo) e viajante ancorado pelos pés (`30×56 px`) desacoplado da colisão (`24 px`).
-- **Dois mapas exploráveis preservados:** `city_v1.json` (original) e `village_test/village_v3.json` (`--village-test`, percurso *Portão Sul → Rua Comercial → Praça do Campanário → Mercado* com atalho pelo *Lavadouro*).
-- **Interiores semânticos procedurais (9 tipos) + portas com fade:** allowlist estrita por tipo de edifício, validação BFS, entrada com `E` em qualquer porta e saída pelo tapete vermelho ou `E`.
-- **Iluminação 2D HDR em GPU (`RGBA16F`) + sombras JFA-SDF dinâmicas:** tanto na cidade exterior quanto re-baked em tempo real ao entrar em qualquer interior, além de sombras direcionais contínuas de Sol e Lua.
-- **30 cidadãos determinísticos com rotinas 24 h (Cidade ↔ Interiores) e diálogos (`E`):** 5 fases diárias, espalhamento sem sobreposição na rua e nos interiores e caixa de diálogo contextual paginada.
-- **Engenharia verificada em ambiente limpo (só `pygame-ce` + `moderngl`):** auditoria AST (`102` arquivos / `1049` funções — `PASS`) e **`103` testes automatizados** passando via `unittest` nativo do Python.
+- **Vila medieval explorável:** ruas de pedra, praça central, Torre do Relógio, mercado, canal com lavadouro e dois mapas jogáveis (`village_v3.json` e `city_v1.json`).
+- **30 moradores vivos que caminham pela vila:** cada morador tem nome, profissão, personalidade, rotina ao longo das 24 horas do dia e agora caminha de verdade pelas ruas e salões desviando de paredes e obstáculos.
+- **Interiores separados por tipo de construção:** cada lugar tem seu próprio gerador e usa apenas móveis que fazem sentido para aquele ambiente:
+  - **Casas:** cama, mesa de jantar, poltrona, quadros na parede, vasos de planta, armário e lareira (com variações entre casas).
+  - **Taverna / Bar:** balcão de bebidas, prateleiras, barris de cerveja, mesas com bancos, caldeirão e escada.
+  - **Salão da Guilda:** estandartes, quadros de missões, mesa de mapas, escrivaninhas e baús.
+  - **Ferraria:** forjas acesas, bigorna, cocho de água, suportes de armas e balcão.
+  - **Empório, Padaria, Templo, Posto da Guarda e Torre do Relógio:** cada um com decoração e organização próprias.
+- **Sistema de trocas (Compra e Venda):** você começa com moedas de ouro e itens na mochila, pode apertar **`B`** perto de qualquer mercador (taberneiro, ferreiro, padeira, boticária e vendedores do mercado) para comprar itens ou vender o que carrega.
+- **Iluminação e sombras em tempo real:** ciclo completo de 24 horas (madrugada, manhã, tarde, entardecer e noite), sombras que mudam com a posição do sol e da lua, tocha ligável com `L` e luz equilibrada dentro e fora dos prédios.
 
 ---
 
-### Capturas reais (OpenGL 3.30, 1× zoom)
+### Telas do jogo
 
-| Chegada à Praça do Campanário (Vila v3, `1×`) | Diálogo com Guarda Rian no Portão Sul (`08:00`) |
+| Taverna do Sino Dourado (balcão, barris e mesas) | Sistema de Trocas com o Taberneiro Bram |
 | :---: | :---: |
-| ![Chegada a Praca do Campanario](assets/maps/village_test/captures/03_chegada_torre_1x.png) | ![Dialogo com Guarda Rian](assets/maps/village_test/npc_captures/01_exterior_guard_rian_dialogue.png) |
+| ![Taverna do Sino Dourado](assets/maps/village_test/interior_captures/02_tavern_inn.png) | ![Sistema de Trocas](assets/maps/village_test/interior_captures/10_trade_panel.png) |
 
-| Ferraria do Martelo — Durin ao lado da bigorna (HDR) | Taverna do Sino Dourado (`19:00`, 12 cidadãos + JFA-SDF) |
+| Residência (quarto, mesa, quadro e vaso) | Ferraria do Martelo (forja, bigorna e armas) |
 | :---: | :---: |
-| ![Ferraria com Durin](assets/maps/village_test/npc_captures/03_blacksmith_durin_dialogue.png) | ![Taverna a noite com Bram e clientes](assets/maps/village_test/npc_captures/04_tavern_evening_crowd_bram.png) |
+| ![Interior de Casa](assets/maps/village_test/interior_captures/01_house.png) | ![Ferraria](assets/maps/village_test/interior_captures/03_blacksmith.png) |
 
-| Residência (allowlist doméstica) | Salão da Guilda (sombras reais nos pilares) |
+| Salão da Guilda (estandartes, missões e mapa) | Chegada à Praça do Campanário |
 | :---: | :---: |
-| ![Interior de Residencia](assets/maps/village_test/interior_captures/01_house.png) | ![Salao da Guilda](assets/maps/village_test/interior_captures/04_civic_hall.png) |
+| ![Salao da Guilda](assets/maps/village_test/interior_captures/04_civic_hall.png) | ![Praca do Campanario](assets/maps/village_test/captures/03_chegada_torre_1x.png) |
 
 ---
 
-## Como Executar a Versão B
+## Como instalar e rodar
 
-### Instalação (apenas 2 bibliotecas)
+### 1. Instalar as duas bibliotecas
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-### Modos de execução
+### 2. Abrir o jogo
 ```powershell
-# Recomendado: Vila v3 com percurso urbano, interiores semanticos e 30 cidadaos
+# Modo principal (vila completa com interiores, moradores caminhando e trocas)
 .\.venv\Scripts\python.exe main.py --village-test
 
-# Mapa original city_v1.json
+# Mapa alternativo
 .\.venv\Scripts\python.exe main.py
 
-# Fallback 2D em CPU (sem OpenGL)
+# Modo simples sem placa de vídeo (só pygame-ce)
 .\.venv\Scripts\python.exe main.py --village-test --cpu-renderer
 ```
 
-### Controles
-| Tecla | Ação |
-| :--- | :--- |
-| `W A S D` / Setas | Mover o personagem |
-| `E` / `Enter` | Conversar com cidadão, entrar em porta ou sair de interior (e avançar diálogo) |
-| `Espaço` | Avançar página de diálogo |
-| `ESC` | Fechar diálogo ou abrir/fechar Menu de Opções de Vídeo e Qualidade |
-| `[` / `]` | Recuar / avançar **30 minutos** no ciclo dia/noite |
-| `T` / `P` | Alternar velocidade (`1x..30x`) / pausar o relógio |
-| `L` / `Z` | Ligar/desligar tocha / alternar zoom (`1.0x`, `0.5x`, `0.25x`) |
-| `F1` – `F5` | Overlays de debug (Grade, Distritos, Colisão/Oclusores, POIs e HUD) |
+---
 
-### Testes e Auditoria (sem `pytest`)
+## Controles
+
+| Tecla | O que faz |
+| :--- | :--- |
+| `W A S D` ou Setas | Anda com o personagem (e navega nas listas de troca) |
+| `E` ou `Enter` | Conversa com moradores, entra ou sai pelas portas e confirma compras/vendas |
+| `B` | Abre a tela de **Trocas (Comprar / Vender)** perto de um mercador |
+| `Tab` ou `A / D` | Alterna entre as abas **Comprar** e **Vender** dentro da loja |
+| `ESC` | Fecha conversa/troca ou abre o menu de opções |
+| `[` / `]` | Volta ou avança **30 minutos** no relógio do jogo |
+| `T` / `P` | Muda a velocidade do relógio / pausa o tempo |
+| `L` / `Z` | Liga ou desliga a tocha / muda o zoom da câmera |
+| `F1` – `F5` | Mostra ou esconde informações de tela e ferramentas de teste |
+
+---
+
+## Testes automáticos
+
 ```powershell
-# Suite completa (103 testes usando unittest nativo do Python, incluindo GPU OpenGL 3.30)
+# Roda todos os testes automáticos do projeto (sem instalar extras)
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 
-# Auditoria estatica AST (<= 10 linhas/funcao, type hints, docstrings, zero ciclos)
+# Verifica a organização e qualidade do código
 .\.venv\Scripts\python.exe tools\audit_code.py
 ```
