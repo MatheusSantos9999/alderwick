@@ -107,15 +107,15 @@ def _append_cell_lights(
     tx: int,
     ty: int,
 ) -> None:
-    """Adiciona fontes de luz com cintilacao suave para paredes e props emissivos."""
+    """Adiciona fontes de luz equilibradas e sem auto-oclusao na parede norte."""
     cx, cy = (tx + 0.5) * TILE_SIZE, (ty + 0.5) * TILE_SIZE
     if wall_id in HEARTH_WALLS:
         is_forge = wall_id == int(InteriorWall.FORGE_GRATE)
-        col = (1.0, 0.46, 0.14) if is_forge else (1.0, 0.66, 0.28)
-        inten = 0.95 if is_forge else 1.20
-        lights.append(LightSource(f"{interior_id}_h_{tx}_{ty}", cx, cy + TILE_SIZE * 0.65, TILE_SIZE * 4.8, col, inten, LightKind.HEARTH, 0.08, 7.5, float(tx), True))
+        col = (1.0, 0.48, 0.16) if is_forge else (1.0, 0.68, 0.30)
+        inten = 0.85 if is_forge else 0.95
+        lights.append(LightSource(f"{interior_id}_h_{tx}_{ty}", cx, cy + TILE_SIZE * 0.90, TILE_SIZE * 4.6, col, inten, LightKind.HEARTH, 0.07, 7.2, float(tx), True))
     elif wall_id in WINDOW_WALLS:
-        lights.append(LightSource(f"{interior_id}_w_{tx}_{ty}", cx, cy + TILE_SIZE * 0.55, TILE_SIZE * 3.5, (0.98, 0.88, 0.64), 0.65, LightKind.POINT, 0.0, 1.0, 0.0, False))
+        lights.append(LightSource(f"{interior_id}_w_{tx}_{ty}", cx, cy + TILE_SIZE * 0.72, TILE_SIZE * 3.4, (0.98, 0.90, 0.68), 0.54, LightKind.POINT, 0.0, 1.0, 0.0, False))
     _append_prop_light(lights, interior_id, prop_id, tx, ty, cx, cy)
 
 
@@ -128,11 +128,11 @@ def _append_prop_light(
     cx: float,
     cy: float,
 ) -> None:
-    """Adiciona luz quente para caldeirao sobre fogo ou castical de mesa."""
+    """Adiciona luz quente equilibrada para caldeirao sobre fogo ou castical."""
     if prop_id == int(InteriorProp.CAULDRON_FIRE):
-        lights.append(LightSource(f"{interior_id}_c_{tx}_{ty}", cx, cy, TILE_SIZE * 4.4, (1.0, 0.62, 0.24), 1.25, LightKind.HEARTH, 0.07, 8.2, float(tx + ty), True))
+        lights.append(LightSource(f"{interior_id}_c_{tx}_{ty}", cx, cy, TILE_SIZE * 4.2, (1.0, 0.62, 0.24), 0.92, LightKind.HEARTH, 0.06, 8.0, float(tx + ty), True))
     elif prop_id == int(InteriorProp.CANDLE_STAND):
-        lights.append(LightSource(f"{interior_id}_k_{tx}_{ty}", cx, cy, TILE_SIZE * 3.4, (1.0, 0.82, 0.48), 0.92, LightKind.CANDLE, 0.05, 6.4, float(tx * 3 + ty), True))
+        lights.append(LightSource(f"{interior_id}_k_{tx}_{ty}", cx, cy, TILE_SIZE * 3.2, (1.0, 0.82, 0.48), 0.72, LightKind.CANDLE, 0.05, 6.4, float(tx * 3 + ty), True))
 
 
 def validate_interior(room: InteriorMap) -> None:

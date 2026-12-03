@@ -270,15 +270,15 @@ class ModernGLCityRenderer:
             self._world_ui_tex.write(self._world_ui_surf.get_view("0"))
 
     def _world_ui_signature(self, state: CityViewState) -> tuple[object, ...]:
-        """Monta assinatura leve para reenviar etiquetas/overlays so quando algo muda."""
+        """Monta assinatura leve para reenviar etiquetas/overlays quando atores se movem."""
         d = state.debug
         room_id = state.interior.interior_id if state.interior is not None else ""
-        cits = tuple((c.npc_id, c.tile, c.is_sleeping) for c in state.visible_citizens)
+        cits = tuple((c.npc_id, int(round(c.world_tile_x * 16)), int(round(c.world_tile_y * 16)), c.is_sleeping) for c in state.visible_citizens)
         return (int(state.camera_x), int(state.camera_y), d.zoom_index, d.show_grid, d.show_districts, d.show_collision, d.show_pois, room_id, cits, len(state.npc_states))
 
     def _maybe_upload_hud(self, state: CityViewState) -> None:
-        """Atualiza faixa superior do HUD (F5), prompt e dialogo ativo quando mudam."""
-        if not state.debug.show_hud and not state.interaction_prompt and state.dialogue is None:
+        """Atualiza faixa superior do HUD (F5), prompt, dialogo ou painel de trocas."""
+        if not state.debug.show_hud and not state.interaction_prompt and state.dialogue is None and state.trade is None:
             return
         sig = self._hud_signature(state)
         if sig != self._hud_sig:
@@ -288,14 +288,15 @@ class ModernGLCityRenderer:
             self._hud_tex.write(self._hud_surf.get_view("0"))
 
     def _hud_signature(self, state: CityViewState) -> tuple[object, ...]:
-        """Monta assinatura discreta do HUD, prompt de porta/NPC e pagina de dialogo."""
+        """Monta assinatura discreta do HUD, prompt, dialogo e estado de trocas."""
         ptx, pty = int(state.player_x // self._tile_size), int(state.player_y // self._tile_size)
         room_id = state.interior.interior_id if state.interior is not None else ""
         dlg_sig = (state.dialogue.npc_id, state.dialogue.page_index) if state.dialogue is not None else None
+        tr_sig = (state.trade.merchant_id, state.trade.mode, state.trade.selected_index, state.trade.player_gold, state.trade.status_message, len(state.trade.rows)) if state.trade is not None else None
         return (
             state.clock.format_hhmm(), state.clock.paused, state.clock.speed_multiplier, state.debug.zoom_index,
-            state.debug.show_hud, state.torch_enabled, state.celestial.body, ptx, pty, room_id,
-            state.interaction_prompt, dlg_sig, len(state.visible_citizens), int(state.elapsed_s * 4.0),
+            state.debug.show_hud, state.torch_enabled, state.celestial.body, ptx, pty, room_id, state.player_gold,
+            state.interaction_prompt, dlg_sig, tr_sig, len(state.visible_citizens), int(state.elapsed_s * 4.0),
         )
 
     def _render_lit_to_composite(self, state: CityViewState) -> None:
@@ -303,7 +304,8 @@ class ModernGLCityRenderer:
         self._render_lightmap_pass(state)
         self._composite_fbo.use()
         self._ctx.viewport = (0, 0, self._logical_size[0], self._logical_size[1])
-        self._prog_comp["u_emissive_gain"].value = state.ambient.emissive_gain
+        em_gain = max(state.ambient.emissive_gain, 0.72) if (state.torch_enabled and state.interior is None) else state.ambient.emissive_gain
+        self._prog_comp["u_emissive_gain"].value = em_gain
         self._prog_comp["u_fade_alpha"].value = float(state.fade_alpha)
         self._albedo_tex.use(location=0)
         self._light_tex.use(location=1)
@@ -341,8 +343,8 @@ class ModernGLCityRenderer:
         self._blit_ui_layers(state, vp)
 
     def _blit_ui_layers(self, state: CityViewState, vp: tuple[int, int, int, int]) -> None:
-        """Desenha overlays logicos (F1-F4/etiquetas) no viewport e HUD/dialogo na janela."""
-        has_hud = bool(state.debug.show_hud or state.interaction_prompt or state.dialogue is not None)
+        """Desenha overlays logicos (F1-F4/etiquetas) no viewport e HUD/dialogo/trocas."""
+        has_hud = bool(state.debug.show_hud or state.interaction_prompt or state.dialogue is not None or state.trade is not None)
         if not self._world_ui_active and not has_hud:
             return
         self._ctx.enable(moderngl.BLEND)
@@ -391,28 +393,41 @@ class ModernGLCityRenderer:
         self._prog_lit["u_entity_radius"].value = rads + [1.0] * pad
 
     def _collect_shadow_entities(self, state: CityViewState) -> tuple[list[tuple[float, float]], list[float]]:
-        """Coleta jogador (slot 0) e ate 7 NPCs mais proximos para sombra cisalhada."""
+        """Coleta jogador (slot 0) e ate 7 NPCs mais proximos em coordenadas suaves."""
         pos: list[tuple[float, float]] = [(state.player_x, state.player_y)]
         rads: list[float] = [state.player_radius]
         npc_r = self._tile_size * 0.28
-        tiles = [c.tile for c in state.visible_citizens] if state.visible_citizens else [st.tile for _, st in sorted(state.npc_states.items())]
-        near = sorted(tiles, key=lambda xy: (xy[0] * self._tile_size - state.player_x) ** 2 + (xy[1] * self._tile_size - state.player_y) ** 2)
-        for xy in near[: MAX_LIGHTS_HARD_CAP - 1]:
-            pos.append(((xy[0] + 0.5) * self._tile_size, (xy[1] + 0.5) * self._tile_size))
+        pts = [(c.world_tile_x * self._tile_size, c.world_tile_y * self._tile_size) for c in state.visible_citizens] if state.visible_citizens else [((st.tile[0] + 0.5) * self._tile_size, (st.tile[1] + 0.5) * self._tile_size) for _, st in sorted(state.npc_states.items())]
+        near = sorted(pts, key=lambda xy: (xy[0] - state.player_x) ** 2 + (xy[1] - state.player_y) ** 2)
+        for wx, wy in near[: MAX_LIGHTS_HARD_CAP - 1]:
+            pos.append((wx, wy))
             rads.append(npc_r)
         return (pos, rads)
 
     def _upload_light_arrays(self, state: CityViewState) -> None:
-        """Preenche arrays de ate 16 luzes locais (tocha + janelas/emissivos culled)."""
+        """Preenche arrays de ate 16 luzes locais modulando janelas internas dia/noite."""
         lights = state.lights[:CITY_MAX_GPU_LIGHTS]
         pad = CITY_MAX_GPU_LIGHTS - len(lights)
-        gain = state.ambient.emissive_gain
+        night_win = state.interior is not None and state.clock.phase.value in ("NOITE", "MADRUGADA")
         self._prog_lit["u_light_count"].value = len(lights)
         self._prog_lit["u_light_pos"].value = [(lt.x, lt.y) for lt in lights] + [(0.0, 0.0)] * pad
         self._prog_lit["u_light_radius"].value = [lt.radius for lt in lights] + [1.0] * pad
-        self._prog_lit["u_light_color"].value = [lt.color for lt in lights] + [(0.0, 0.0, 0.0)] * pad
-        self._prog_lit["u_light_intensity"].value = [lt.effective_intensity(state.elapsed_s) * (gain if lt.active_phases else 1.0) for lt in lights] + [0.0] * pad
+        self._prog_lit["u_light_color"].value = [self._light_rgb(lt, night_win) for lt in lights] + [(0.0, 0.0, 0.0)] * pad
+        self._prog_lit["u_light_intensity"].value = [self._light_intensity(lt, state, night_win) for lt in lights] + [0.0] * pad
         self._prog_lit["u_light_casts_shadow"].value = [1 if lt.casts_shadow else 0 for lt in lights] + [0] * pad
+
+    def _light_rgb(self, lt: object, night_win: bool) -> tuple[float, float, float]:
+        """Retorna cor RGB da fonte adaptando janelas internas para luar suave a noite."""
+        if night_win and "_w_" in lt.light_id:  # type: ignore[attr-defined]
+            return (0.48, 0.58, 0.88)
+        return lt.color  # type: ignore[attr-defined]
+
+    def _light_intensity(self, lt: object, state: CityViewState, night_win: bool) -> float:
+        """Calcula intensidade efetiva da luz respeitando fase ativa e horario da janela."""
+        base = lt.effective_intensity(state.elapsed_s)  # type: ignore[attr-defined]
+        if night_win and "_w_" in lt.light_id:  # type: ignore[attr-defined]
+            return base * 0.45
+        return base * (state.ambient.emissive_gain if lt.active_phases else 1.0)  # type: ignore[attr-defined]
 
     def _release_buffers(self) -> None:
         """Libera FBOs e todas as texturas de mundo, luz e HUD."""

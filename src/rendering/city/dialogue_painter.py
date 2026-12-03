@@ -83,10 +83,11 @@ def _draw_dialogue_body(surf: pygame.Surface, box: pygame.Rect, text: str, font_
 
 
 def _draw_dialogue_footer(surf: pygame.Surface, box: pygame.Rect, dlg: DialogueView, font_sm: pygame.font.Font) -> None:
-    """Mostra traco de personalidade, contador de pagina e atalhos [E]/[ESC]."""
+    """Mostra traco de personalidade, contador de pagina e atalhos [E]/[B]/[ESC]."""
     surf.blit(font_sm.render(dlg.personality, True, TEXT_SUB), (box.x + 108, box.bottom - 26))
     verb = "Avancar" if dlg.page_index + 1 < dlg.page_count else "Fechar"
-    hint = f"{dlg.page_index + 1}/{dlg.page_count}  [E / Espaco] {verb}  |  [ESC] Sair"
+    trade_hint = "  |  [B] Negociar" if dlg.can_trade else ""
+    hint = f"{dlg.page_index + 1}/{dlg.page_count}  [E] {verb}{trade_hint}  |  [ESC] Sair"
     hint_s = font_sm.render(hint, True, TEXT_GOLD)
     surf.blit(hint_s, (box.right - hint_s.get_width() - 18, box.bottom - 26))
 
@@ -114,14 +115,14 @@ def draw_citizen_nameplates(
     cam_py: int,
     font_sm: pygame.font.Font,
 ) -> None:
-    """Desenha etiquetas discretas acima da cabeca dos cidadaos visiveis na tela."""
+    """Desenha etiquetas discretas seguindo a posicao continua dos cidadaos visiveis."""
     if zoom < 0.5 or not citizens:
         return
     sw, sh = surf.get_size()
     head_off = int(round(PLAYER_VISUAL_HEIGHT_PX * zoom)) + 16
     for cit in citizens:
-        sx = int(round((cit.tile[0] + 0.5) * tile_size * zoom)) - cam_px
-        sy = int(round((cit.tile[1] + 0.5) * tile_size * zoom)) - cam_py - head_off
+        sx = int(round(cit.world_tile_x * tile_size * zoom)) - cam_px
+        sy = int(round(cit.world_tile_y * tile_size * zoom)) - cam_py - head_off
         if -64 <= sx <= sw + 64 and -32 <= sy <= sh + 32:
             _blit_nameplate(surf, cit, sx, sy, font_sm)
 

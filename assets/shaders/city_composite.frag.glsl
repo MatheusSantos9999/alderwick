@@ -16,6 +16,8 @@ void main() {
     vec3 light = texture(u_light_tex, v_uv).rgb;
     vec3 emissive = texture(u_emissive_tex, screen_uv).rgb;
     vec3 lit = albedo * light + emissive * u_emissive_gain;
+    vec3 over = max(lit - vec3(0.88), vec3(0.0));
+    vec3 soft_lit = min(lit, vec3(0.88)) + (over * 0.12) / (vec3(0.12) + over);
     float fade = clamp(1.0 - u_fade_alpha, 0.0, 1.0);
-    frag_color = vec4(min(lit, vec3(1.0)) * fade, 1.0);
+    frag_color = vec4(min(soft_lit, vec3(1.0)) * fade, 1.0);
 }

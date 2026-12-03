@@ -193,7 +193,7 @@ void main() {
     vec3 local_light = accumulate_local_lights(frag_world);
     vec3 total_light = sky_and_sun + local_light;
     vec3 excess = max(total_light - vec3(1.0), vec3(0.0));
-    vec3 safe_light = min(total_light, vec3(1.0)) + excess / (vec3(1.0) + excess * 1.25);
+    vec3 safe_light = min(total_light, vec3(1.0)) + (excess * 0.42) / (vec3(0.42) + excess);
     if (u_light_only != 0) {
         frag_color = vec4(safe_light, 1.0);
         return;

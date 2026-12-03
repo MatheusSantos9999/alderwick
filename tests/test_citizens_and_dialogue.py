@@ -180,4 +180,44 @@ def test_gpu_renders_citizens_nameplates_and_dialogue_without_gl_errors() -> Non
         pygame.quit()
 
 
+def test_citizens_walk_continuously_with_astar_avoiding_walls_and_pausing_in_dialogue() -> None:
+    """Confirma que NPCs realmente andam via A*, nunca atravessam paredes e pausam no dialogo."""
+    city = load_city(VILLAGE_PATH, VILLAGE_POI_PATH)
+    rules = load_interaction_rules(RULES_PATH)
+    clock = GameClock(start_minute=480.0)
+    pop = CitizenPopulation(city, rules, city.params.seed, clock)
+
+    start_pos = {c.npc_id: (c.world_tile_x, c.world_tile_y) for c in pop.visible_in_exterior()}
+    paused_id = "cit_13_rian"
+    for _ in range(180):
+        pop.step(0.05, active_room=None, paused_npc_id=paused_id)
+    end_cits = pop.visible_in_exterior()
+    moved = [
+        c.npc_id for c in end_cits
+        if abs(c.world_tile_x - start_pos[c.npc_id][0]) + abs(c.world_tile_y - start_pos[c.npc_id][1]) > 0.4
+    ]
+    assert len(moved) >= 5, f"Esperava varios NPCs caminhando, mas so moveram: {moved}"
+    rian = next(c for c in end_cits if c.npc_id == paused_id)
+    assert (rian.world_tile_x, rian.world_tile_y) == start_pos[paused_id]
+    for c in end_cits:
+        tx, ty = c.tile
+        assert city.collision[ty][tx] == 0
+
+    # Em interiores, dorminhocos nao andam e atendente permanece alcancavel no balcao
+    tavern = next(b for b in city.buildings if b.kind == BuildingKind.TAVERN_INN)
+    room = generate_interior(tavern, city.params.seed, 0)
+    clock_eve = GameClock(start_minute=1110.0)
+    pop_eve = CitizenPopulation(city, rules, city.params.seed, clock_eve)
+    eve_start = {c.npc_id: (c.world_tile_x, c.world_tile_y) for c in pop_eve.visible_in_interior(room)}
+    for _ in range(200):
+        pop_eve.step(0.05, active_room=room)
+    eve_end = pop_eve.visible_in_interior(room)
+    for c in eve_end:
+        assert room.collision[c.tile[1]][c.tile[0]] == 0
+    assert any(
+        abs(c.world_tile_x - eve_start[c.npc_id][0]) + abs(c.world_tile_y - eve_start[c.npc_id][1]) > 0.25
+        for c in eve_end
+    )
+
+
 load_tests = make_load_tests(globals())

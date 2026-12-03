@@ -249,35 +249,26 @@ class InteriorSurfacePainter:
         cam_px: int,
         cam_py: int,
     ) -> None:
-        """Desenha mobilia, cidadaos internos e jogador ordenados por Y (3/4)."""
-        player_row = int(state.player_y // self._tile_size)
-        cits_by_row = _group_citizens_by_row(state.visible_citizens)
-        drawn_player = False
+        """Desenha mobilia, cidadaos internos e jogador ordenados por Y continuo (3/4)."""
+        actors_by_row = _group_interior_actors_by_row(state, self._tile_size)
         for ty in range(2, room.height - 1):
-            if not drawn_player and player_row < ty:
-                self._draw_player(surf, state, zoom, cam_px, cam_py)
-                drawn_player = True
-            self._paint_row_actors_and_props(surf, room, ty, cits_by_row.get(ty, ()), tile_px, zoom, cam_px, cam_py)
-        if not drawn_player:
-            self._draw_player(surf, state, zoom, cam_px, cam_py)
+            self._paint_prop_row(surf, room, ty, tile_px, cam_px, cam_py)
+            self._paint_row_actors(surf, actors_by_row.get(ty, ()), zoom, cam_px, cam_py)
+        for ty in sorted(r for r in actors_by_row if r < 2 or r >= room.height - 1):
+            self._paint_row_actors(surf, actors_by_row[ty], zoom, cam_px, cam_py)
 
-    def _paint_row_actors_and_props(
+    def _paint_row_actors(
         self,
         surf: pygame.Surface,
-        room: InteriorMap,
-        ty: int,
-        citizens: tuple[object, ...],
-        tile_px: int,
+        actors: tuple[tuple[float, float, tuple[int, int, int]], ...],
         zoom: float,
         cam_px: int,
         cam_py: int,
     ) -> None:
-        """Desenha props e cidadaos de uma fileira preservando sobreposicao natural."""
-        self._paint_prop_row(surf, room, ty, tile_px, cam_px, cam_py)
-        for cit in citizens:
-            sx = int(round((cit.tile[0] + 0.5) * self._tile_size * zoom)) - cam_px  # type: ignore[attr-defined]
-            sy = int(round((cit.tile[1] + 0.5) * self._tile_size * zoom)) - cam_py  # type: ignore[attr-defined]
-            draw_traveler_placeholder(surf, sx, sy, zoom, cit.cloak_rgb)  # type: ignore[attr-defined]
+        """Desenha jogador e cidadaos de uma fileira ordenados pelo Y exato."""
+        for wy, wx, rgb in actors:
+            sx, sy = int(round(wx * zoom)) - cam_px, int(round(wy * zoom)) - cam_py
+            draw_traveler_placeholder(surf, sx, sy, zoom, rgb)
 
     def _paint_prop_row(
         self,
@@ -293,12 +284,6 @@ class InteriorSurfacePainter:
             prop_id = InteriorProp(room.props[ty][tx])
             if prop_id != InteriorProp.EMPTY and prop_id not in WALL_MOUNTED_PROPS:
                 self._blit_cell(surf, INTERIOR_PROP_CELLS[prop_id], tx * tile_px - cam_px, ty * tile_px - cam_py, tile_px)
-
-    def _draw_player(self, surf: pygame.Surface, state: CityViewState, zoom: float, cam_px: int, cam_py: int) -> None:
-        """Desenha silhueta humana ancorada pelos pes na coordenada exata do interior."""
-        px = int(round(state.player_x * zoom)) - cam_px
-        py = int(round(state.player_y * zoom)) - cam_py
-        draw_traveler_placeholder(surf, px, py, zoom, (64, 152, 92))
 
     def _stamp_room_emissives(
         self,
@@ -342,9 +327,14 @@ class InteriorSurfacePainter:
             surf.blit(img, (sx, sy))
 
 
-def _group_citizens_by_row(citizens: tuple[object, ...]) -> dict[int, tuple[object, ...]]:
-    """Agrupa cidadaos visiveis por fileira Y para ordenacao 3/4 com a mobilia."""
-    buckets: dict[int, list[object]] = {}
-    for cit in citizens:
-        buckets.setdefault(int(cit.tile[1]), []).append(cit)  # type: ignore[attr-defined]
-    return {row: tuple(items) for row, items in buckets.items()}
+def _group_interior_actors_by_row(
+    state: CityViewState,
+    tile_size: float,
+) -> dict[int, tuple[tuple[float, float, tuple[int, int, int]], ...]]:
+    """Agrupa jogador e cidadaos por fileira Y ordenando cada grupo por Y continuo."""
+    buckets: dict[int, list[tuple[float, float, tuple[int, int, int]]]] = {}
+    buckets.setdefault(int(state.player_y // tile_size), []).append((state.player_y, state.player_x, (64, 152, 92)))
+    for cit in state.visible_citizens:
+        wx, wy = cit.world_tile_x * tile_size, cit.world_tile_y * tile_size
+        buckets.setdefault(int(wy // tile_size), []).append((wy, wx, cit.cloak_rgb))
+    return {row: tuple(sorted(items, key=lambda it: it[0])) for row, items in buckets.items()}

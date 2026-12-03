@@ -17,6 +17,7 @@ from src.rendering.city.detail_painter import CityDetailPainter
 from src.rendering.city.dialogue_painter import draw_citizen_nameplates, draw_dialogue_box
 from src.rendering.city.interior_painter import InteriorSurfacePainter
 from src.rendering.city.protocol import CityViewState, snap_camera_px
+from src.rendering.city.trade_painter import draw_trade_panel
 from src.rendering.city.traveler_sprite import draw_traveler_placeholder
 
 HUD_BG_RGBA: tuple[int, int, int, int] = (14, 16, 24, 210)
@@ -46,7 +47,7 @@ class CitySurfacePainter:
         self._paint_city_albedo(target, state)
 
     def _paint_city_albedo(self, target: pygame.Surface, state: CityViewState) -> None:
-        """Desenha chunks exteriores, detalhes dinamicos, jogador e NPCs."""
+        """Desenha chunks exteriores, detalhes dinamicos e atores ordenados em Y."""
         zoom = state.debug.zoom
         tile_px = max(4, int(round(self._tile_size * zoom)))
         cam_px, cam_py = snap_camera_px(state.camera_x, state.camera_y, zoom)
@@ -54,8 +55,7 @@ class CitySurfacePainter:
         target.fill((12, 14, 20))
         self._draw_visible_chunks(target, tile_px, cam_px, cam_py)
         self._details.paint_dynamic_albedo(target, state, tile_px, zoom, cam_px, cam_py)
-        self._draw_player(target, state, zoom, cam_px, cam_py)
-        self._draw_npcs(target, state, zoom, cam_px, cam_py)
+        self._draw_actors_y_sorted(target, state, zoom, cam_px, cam_py)
 
     def paint_emissive(self, target: pygame.Surface, state: CityViewState, scale: float = 1.0) -> None:
         """Desenha mascaras emissivas reais do interior ou da cidade exterior."""
@@ -95,10 +95,12 @@ class CitySurfacePainter:
             self._draw_social_badges(target, state, zoom, cam_px, cam_py)
 
     def paint_hud(self, target: pygame.Surface, state: CityViewState) -> None:
-        """Desenha faixa superior do HUD (F5), dialogo ativo ou banner de porta/NPC."""
+        """Desenha faixa superior do HUD (F5), painel de trocas, dialogo ou prompt."""
         if state.debug.show_hud:
             self._draw_hud(target, state)
-        if state.dialogue is not None:
+        if state.trade is not None:
+            draw_trade_panel(target, state.trade, self._font, self._font_sm)
+        elif state.dialogue is not None:
             draw_dialogue_box(target, state.dialogue, self._font, self._font_sm, self._font_sm)
         elif state.interaction_prompt:
             self._draw_interaction_prompt(target, state.interaction_prompt)
@@ -144,23 +146,21 @@ class CitySurfacePainter:
                 if -tile_px <= wx <= sw + tile_px and -tile_px <= wy <= sh + tile_px:
                     pygame.draw.rect(surf, (255, 214, 108), (wx - tile_px // 4, wy, max(3, tile_px // 2), max(3, tile_px // 3)))
 
-    def _draw_player(self, surf: pygame.Surface, state: CityViewState, zoom: float, cam_px: int, cam_py: int) -> None:
-        """Desenha silhueta humana ancorada pelos pes travada em cam_px."""
-        px, py = int(round(state.player_x * zoom)) - cam_px, int(round(state.player_y * zoom)) - cam_py
-        draw_traveler_placeholder(surf, px, py, zoom, (64, 152, 92))
+    def _draw_actors_y_sorted(self, surf: pygame.Surface, state: CityViewState, zoom: float, cam_px: int, cam_py: int) -> None:
+        """Desenha jogador e NPCs ordenados por Y continuo (perspectiva 3/4 correta)."""
+        actors = [(state.player_y, state.player_x, (64, 152, 92)), *self._collect_npc_actors(state)]
+        for wy, wx, rgb in sorted(actors, key=lambda item: item[0]):
+            sx, sy = int(round(wx * zoom)) - cam_px, int(round(wy * zoom)) - cam_py
+            draw_traveler_placeholder(surf, sx, sy, zoom, rgb)
 
-    def _draw_npcs(self, surf: pygame.Surface, state: CityViewState, zoom: float, cam_px: int, cam_py: int) -> None:
-        """Desenha cidadaos visiveis com cores proprias ou fixtures --demo-npcs."""
+    def _collect_npc_actors(self, state: CityViewState) -> list[tuple[float, float, tuple[int, int, int]]]:
+        """Coleta tuplas (world_y, world_x, cloak_rgb) dos cidadaos ou fixtures ativos."""
         if state.visible_citizens:
-            for cit in state.visible_citizens:
-                sx = int(round((cit.tile[0] + 0.5) * self._tile_size * zoom)) - cam_px
-                sy = int(round((cit.tile[1] + 0.5) * self._tile_size * zoom)) - cam_py
-                draw_traveler_placeholder(surf, sx, sy, zoom, cit.cloak_rgb)
-            return
-        for idx, (_, st) in enumerate(sorted(state.npc_states.items())):
-            sx = int(round((st.tile[0] + 0.5) * self._tile_size * zoom)) - cam_px
-            sy = int(round((st.tile[1] + 0.5) * self._tile_size * zoom)) - cam_py
-            draw_traveler_placeholder(surf, sx, sy, zoom, NPC_DEMO_COLORS[idx % len(NPC_DEMO_COLORS)])
+            return [(c.world_tile_y * self._tile_size, c.world_tile_x * self._tile_size, c.cloak_rgb) for c in state.visible_citizens]
+        return [
+            ((st.tile[1] + 0.5) * self._tile_size, (st.tile[0] + 0.5) * self._tile_size, NPC_DEMO_COLORS[i % len(NPC_DEMO_COLORS)])
+            for i, (_, st) in enumerate(sorted(state.npc_states.items()))
+        ]
 
     def _draw_social_badges(self, surf: pygame.Surface, state: CityViewState, zoom: float, cam_px: int, cam_py: int) -> None:
         """Desenha etiquetas de NPCs e eventos sociais na camada UI nitida."""
@@ -223,8 +223,8 @@ class CitySurfacePainter:
         paused = " [PAUSADO]" if state.clock.paused else ""
         l1 = f"{state.clock.format_hhmm()} | {state.clock.phase.value} | Dia {state.clock.day_index} ({state.clock.speed_multiplier:.0f}x){paused} | FPS: {state.fps:.0f} | {loc} ({tx},{ty})"
         astro = "Interno (HDR)" if state.interior is not None else f"{'Sol' if state.celestial.body == 'SUN' else 'Lua'} {math.degrees(state.celestial.elevation_rad):.0f}°"
-        l2 = f"Seed: {self._city.params.seed} | Zoom: {state.debug.zoom:.2f}x | Tocha[L]: {'ON' if state.torch_enabled else 'OFF'} | NPCs: {len(state.visible_citizens)}/{len(state.npc_states)} | {astro}"
-        l3 = "WASD: andar | E: conversar/entrar | P: pausar | [ ]: -/+30m | T: vel. tempo | L: tocha | Z: zoom | F1-F5: debug | ESC: menu"
+        l2 = f"Ouro: {state.player_gold}g | Zoom: {state.debug.zoom:.2f}x | Tocha[L]: {'ON' if state.torch_enabled else 'OFF'} | NPCs: {len(state.visible_citizens)}/{len(state.npc_states)} | {astro}"
+        l3 = "WASD: andar | E: conversar/entrar | B: trocar com mercador | P: pausar | [ ]: -/+30m | T: vel. | L: tocha | Z: zoom | ESC: menu"
         self._blit_hud_panel(surf, l1, l2, l3)
 
     def _blit_hud_panel(self, surf: pygame.Surface, l1: str, l2: str, l3: str) -> None:
