@@ -180,20 +180,19 @@ ALLOWED_PROPS_BY_KIND: dict[str, frozenset[InteriorProp]] = {
     BuildingKind.BLACKSMITH: frozenset({
         InteriorProp.ANVIL, InteriorProp.WATER_TROUGH, InteriorProp.WEAPON_RACK,
         InteriorProp.COUNTER_PLAIN, InteriorProp.IRON_CHEST, InteriorProp.BARREL_CRATE,
-        InteriorProp.CANDLE_STAND,
     }),
     BuildingKind.CIVIC_HALL: frozenset({
         InteriorProp.GUILD_BANNER, InteriorProp.QUEST_BOARD, InteriorProp.MAP_TABLE,
-        InteriorProp.WRITING_DESK, InteriorProp.WARDROBE, InteriorProp.BENCH,
+        InteriorProp.WRITING_DESK, InteriorProp.IRON_CHEST, InteriorProp.BENCH,
         InteriorProp.PILLAR, InteriorProp.CANDLE_STAND, InteriorProp.POTTED_FERN,
     }),
     BuildingKind.SHOP: frozenset({
-        InteriorProp.COUNTER_MUG, InteriorProp.COUNTER_PLAIN, InteriorProp.POTION_SHELF,
+        InteriorProp.COUNTER_PLAIN, InteriorProp.POTION_SHELF,
         InteriorProp.IRON_CHEST, InteriorProp.BARREL_CRATE, InteriorProp.WRITING_DESK,
         InteriorProp.POTTED_FERN, InteriorProp.CANDLE_STAND, InteriorProp.WICKER_BASKET,
     }),
     BuildingKind.BAKERY: frozenset({
-        InteriorProp.COUNTER_MUG, InteriorProp.COUNTER_PLAIN, InteriorProp.KITCHEN_HUTCH,
+        InteriorProp.COUNTER_PLAIN, InteriorProp.KITCHEN_HUTCH,
         InteriorProp.DINING_TABLE, InteriorProp.CAULDRON_FIRE, InteriorProp.WICKER_BASKET,
         InteriorProp.BARREL_CRATE, InteriorProp.CANDLE_STAND,
     }),
@@ -207,7 +206,7 @@ ALLOWED_PROPS_BY_KIND: dict[str, frozenset[InteriorProp]] = {
         InteriorProp.CANDLE_STAND, InteriorProp.BARREL_CRATE,
     }),
     BuildingKind.CLOCK_TOWER: frozenset({
-        InteriorProp.PILLAR, InteriorProp.MAP_TABLE, InteriorProp.WARDROBE,
+        InteriorProp.PILLAR, InteriorProp.MAP_TABLE,
         InteriorProp.IRON_CHEST, InteriorProp.WRITING_DESK, InteriorProp.CANDLE_STAND,
     }),
 }

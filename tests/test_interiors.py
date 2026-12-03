@@ -96,14 +96,44 @@ def test_key_landmarks_contain_signature_semantic_props() -> None:
     assert {InteriorProp.GUILD_BANNER, InteriorProp.QUEST_BOARD, InteriorProp.MAP_TABLE, InteriorProp.PILLAR}.issubset(_collect_props(guild))
 
     shop = generate_interior(by_kind[BuildingKind.SHOP], city.params.seed, 4)
-    assert {InteriorProp.POTION_SHELF, InteriorProp.COUNTER_MUG}.issubset(_collect_props(shop))
+    assert {InteriorProp.POTION_SHELF, InteriorProp.COUNTER_PLAIN}.issubset(_collect_props(shop))
+    assert InteriorProp.COUNTER_MUG not in _collect_props(shop)
+
+    bakery = generate_interior(by_kind[BuildingKind.BAKERY], city.params.seed, 7)
+    assert {InteriorProp.KITCHEN_HUTCH, InteriorProp.COUNTER_PLAIN}.issubset(_collect_props(bakery))
+    assert InteriorProp.COUNTER_MUG not in _collect_props(bakery)
 
     temple = generate_interior(by_kind[BuildingKind.TEMPLE], city.params.seed, 5)
     assert {InteriorProp.BENCH, InteriorProp.PILLAR}.issubset(_collect_props(temple))
 
     tower = generate_interior(by_kind[BuildingKind.CLOCK_TOWER], city.params.seed, 6)
     assert {InteriorProp.MAP_TABLE, InteriorProp.PILLAR}.issubset(_collect_props(tower))
+    assert InteriorProp.WARDROBE not in _collect_props(tower)
     assert InteriorWall.STAIRS in _collect_walls(tower)
+
+
+def test_separated_generators_produce_distinct_house_variants_and_clean_semantic_boundaries() -> None:
+    """Confirma variacao real entre casas e zero mistura de mobilia entre categorias."""
+    city = load_city(VILLAGE_PATH, VILLAGE_POI_PATH)
+    by_kind = {b.kind: b for b in city.buildings}
+
+    house_layouts = {generate_interior(by_kind[BuildingKind.HOUSE], city.params.seed, idx).props for idx in range(12)}
+    assert len(house_layouts) >= 3
+    sample_house = generate_interior(by_kind[BuildingKind.HOUSE], city.params.seed, 0)
+    assert {InteriorProp.BED, InteriorProp.DINING_TABLE, InteriorProp.PAINTING, InteriorProp.POTTED_FERN}.issubset(_collect_props(sample_house))
+
+    guild = generate_interior(by_kind[BuildingKind.CIVIC_HALL], city.params.seed, 0)
+    assert InteriorProp.WARDROBE not in _collect_props(guild)
+    smith = generate_interior(by_kind[BuildingKind.BLACKSMITH], city.params.seed, 0)
+    assert InteriorProp.CANDLE_STAND not in _collect_props(smith)
+
+    # Pilares da Taverna nunca podem cair sobre o tapete central e devem ser simetricos
+    tavern = generate_interior(by_kind[BuildingKind.TAVERN_INN], city.params.seed, 0)
+    pillars = [(x, y) for y in range(tavern.height) for x in range(tavern.width) if tavern.props[y][x] == int(InteriorProp.PILLAR)]
+    assert len(pillars) == 2 and pillars[0][1] == pillars[1][1]
+    assert pillars[0][0] + pillars[1][0] == tavern.width - 1
+    for px, py in pillars:
+        assert tavern.floor[py][px] != int(InteriorFloor.RUG)
 
 
 def test_interior_generation_is_deterministic() -> None:
